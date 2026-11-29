@@ -116,6 +116,44 @@ async function run(fixture){
   ])&&!gt().encoding.x.axis&&gt().encoding.y.axis.format.includes('p'),
     'switching to ratios keeps exact absolute labels and reuses the existing whole bounds');
 
+  edit($('kind'),'mosaic_h');
+  $('mosaicPrimaryNames').value=' North \n\nSouth';
+  $('mosaicSecondaryNames').value='S1\n S2 \nS3\nS1';
+  $('mosaicApplySecondaryNames').click();$('mosaicApplyPrimaryNames').click();
+  check($('mosaicNames').closest('aside')&&same(project().categoryObjects.map(item=>item.name),['North','South'])&&
+    same([...$('tableBody').rows].map(row=>row.querySelector('[data-key="series"]').value),['S1','S2','S3','S1','S2','S3']),
+    'sidebar bulk lists create groups and fill each one with deduplicated secondary names');
+  edit(group(0,'category_value'),100);edit(group(1,'category_value'),200);
+  edit($('mosaicSecondaryMode'),'auto');
+  edit(cell(3,'missing'),true);edit(cell(4,'value'),0);
+  check(cell(3,'value').disabled&&cell(3,'value').value===''&&cell(4,'value').value==='0',
+    'marking a slot missing displays it empty and keeps a real zero distinct');
+  tool('point');point(80,60);point(480,360);point(180,110);
+  check($('targetHint').textContent.includes('North')&&$('targetHint').textContent.includes('第 2 个分界'),
+    'three planned entries initially request two shared boundaries');
+  edit(cell(2,'missing'),true);
+  check($('targetHint').textContent.includes('South')&&$('mosaicActiveGroup').value===project().categoryObjects[1].key&&
+    project().mosaic.secondary[project().categoryObjects[0].key].points.length===1,
+    'skipping the absent final entry keeps the shared boundary and advances measurement to the next group');
+  history('undo');
+  check(!cell(2,'missing').checked&&$('targetHint').textContent.includes('North'),'undo restores the missing slot and its prior capture');
+  history('redo');point(180,240);
+  await settle(()=>snapshot().renderOk&&gt()?.data.values.length===4);
+  check(same(gt().data.values.map(row=>[row.category,row.series,row.value]),[
+    ['North','S1',.25],['North','S2',.75],['South','S2',0],['South','S3',.75]
+  ])&&gt().data.values.every(row=>!('missing' in row)),
+    'only the observed cells participate in ratios and compact GT export');
+  const sparse=gt();
+  await upload('projectInput',chartStudio.bundle);
+  await settle(()=>snapshot().renderOk&&same(gt(),sparse));
+  check(cell(2,'missing').checked&&cell(3,'missing').checked&&
+    $('mosaicSecondaryNames').value==='S1\nS2\nS3','workspace recovery retains the sidebar list and missing cells');
+  $('mosaicPrimaryNames').value='South\nNorth';$('mosaicApplyPrimaryNames').click();
+  await settle(()=>snapshot().renderOk&&gt()?.data.values[0]?.category==='South');
+  check(same(gt().data.values.map(row=>[row.category,row.category_value]),[
+    ['South',200],['South',200],['North',100],['North',100]
+  ]),'reapplying existing names in a new order keeps each group and its data together');
+
   await upload('specInput',fixture);
   await settle(()=>snapshot().renderOk&&gt()?.title==='Estimated composition by group');
   check(project().kind==='mosaic_h'&&$('heatmapStructure').hidden&&
@@ -131,10 +169,10 @@ async function run(fixture){
   await $('batchExport').onclick();
   check((await downloads[2].text()).includes('"status": "exported"'),'batch export compiles the dedicated preview and includes the GT');
   edit($('family'),'scatter');
-  check($('mosaicSetup').hidden&&$('mosaicMeasure').hidden&&!$('targetProgress').hidden,'leaving mosaic restores shared workbench controls');
+  check($('mosaicSetup').hidden&&$('mosaicMeasure').hidden&&$('mosaicNames').hidden&&!$('targetProgress').hidden,'leaving mosaic restores shared workbench controls');
   return checks;
 }
 const fixture=JSON.parse(await readFile(new URL('../examples/mosaic/horizontal.gt.json',import.meta.url),'utf8'));
 const checks=await runInPage(`(${run.toString()})(${JSON.stringify(fixture)})`,process.argv[2]);
-assert.equal(checks.length,18);
+assert.equal(checks.length,26);
 console.log(JSON.stringify(checks,null,2));

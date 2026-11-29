@@ -12,9 +12,11 @@ function mosaicProject(kind,axes){
     }};
 }
 const mosaicRows=(p,key)=>p.rows.filter(row=>row._categoryKey===key);
-function mosaicDataGroups(p){
+const mosaicPresentRows=(p,key)=>mosaicRows(p,key).filter(row=>!row.missing);
+function mosaicDataGroups(p,{includeMissing=false}={}){
   const rows=new Map();
   for(const row of p.rows){
+    if(row.missing&&!includeMissing)continue;
     if(!rows.has(row._categoryKey))rows.set(row._categoryKey,[]);
     rows.get(row._categoryKey).push(row);
   }
@@ -25,6 +27,7 @@ function checkMosaicProject(p){
   const m=p.mosaic;
   if(!m||!Array.isArray(p.categoryObjects)||!m.modes||!m.gaps||!Array.isArray(m.bounds)||
     !m.secondary||typeof m.secondary!=='object'||Array.isArray(m.secondary))fail();
+  if(m.seriesNames!==undefined&&(!Array.isArray(m.seriesNames)||m.seriesNames.some(name=>typeof name!=='string'||!name.trim())))fail();
   const keys=new Set(),rowKeys=new Set();
   for(const group of p.categoryObjects){
     if(!group||typeof group.key!=='string'||keys.has(group.key)||typeof group.name!=='string')fail();
@@ -32,7 +35,7 @@ function checkMosaicProject(p){
   }
   for(const row of p.rows){
     if(!row||!keys.has(row._categoryKey)||typeof row._mosaicKey!=='string'||rowKeys.has(row._mosaicKey)||
-      typeof row.series!=='string')fail();
+      typeof row.series!=='string'||row.missing!==undefined&&typeof row.missing!=='boolean')fail();
     rowKeys.add(row._mosaicKey);
   }
   const point=pt=>pt&&finite(pt.x)&&finite(pt.y);
@@ -215,7 +218,7 @@ function mosaicPreview(gt){
 }
 
 function mosaicCaptureEntries(p,level,category){
-  return level==='primary'?p.categoryObjects:mosaicRows(p,category);
+  return level==='primary'?p.categoryObjects:mosaicPresentRows(p,category);
 }
 const mosaicEntryKeys=(entries,level)=>entries.map(entry=>level==='primary'?entry.key:entry._mosaicKey);
 const mosaicBoundarySet=(p,level,category)=>level==='primary'?p.mosaic.primary:p.mosaic.secondary[category];
