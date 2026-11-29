@@ -1,6 +1,7 @@
 /** Compact-v4 semantic GT. Image geometry and review evidence stay in project files. */
 const HISTOGRAM_KINDS = ['histogram_v_1','histogram_h_1','histogram_v_n','histogram_h_n','histogram_v_stack','histogram_h_stack'];
 const HEATMAP_KINDS = ['heatmap_dd','heatmap_cc','heatmap_dc','heatmap_cd'];
+const AXISLESS_STACK_KINDS=['barh_stack_ratio','barv_stack_ratio'];
 const PERCENT_STACK_KINDS = ['barv_stack_percent','barh_stack_percent'];
 const RADAR_KINDS=['radar_1','radar_n','polar_bar_1','polar_bar_n','polar_bar_stack'];
 const isRadar=p=>RADAR_KINDS.includes(p?.kind);
@@ -11,7 +12,7 @@ const radarGT=gt=>['radar','polar_bar'].includes(gt?.usermeta?.chartType);
 const FOREST_KINDS=['forest_1','forest_pooled','forest_grouped','forest_n'];
 const isForest=p=>FOREST_KINDS.includes(p?.kind);
 const forestGT=gt=>gt?.usermeta?.chartType==='forest';
-const KINDS = [...FOREST_KINDS,...RADAR_KINDS,'barh_1','barh_n','barv_1','barv_n','barv_stack','barh_stack',...PERCENT_STACK_KINDS,'line_1','line_n','line_smooth_1','line_smooth_n','scatter_1','scatter_n','scatter_bubble_1','scatter_bubble_n','pie','boxplot_v','boxplot_h','area_1','area_n','area_stack','barline_n',...HISTOGRAM_KINDS,...HEATMAP_KINDS];
+const KINDS = [...FOREST_KINDS,...RADAR_KINDS,'barh_1','barh_n','barv_1','barv_n','barv_stack','barh_stack',...PERCENT_STACK_KINDS,...AXISLESS_STACK_KINDS,'line_1','line_n','line_smooth_1','line_smooth_n','scatter_1','scatter_n','scatter_bubble_1','scatter_bubble_n','pie','boxplot_v','boxplot_h','area_1','area_n','area_stack','barline_n',...HISTOGRAM_KINDS,...HEATMAP_KINDS];
 const copy = value => JSON.parse(JSON.stringify(value));
 const finite = n => typeof n === 'number' && Number.isFinite(n);
 const present = n => n !== undefined && n !== null && n !== '';
@@ -30,12 +31,15 @@ const compareBarPositions=(a,b)=>a.length-b.length||(a<b?-1:a>b?1:0);
 const isPercentStack = p => PERCENT_STACK_KINDS.includes(p.kind);
 const usesPercentBarLength = (p,category) => p.percentStackBarCategories?.[category]===true;
 const usesPercentStackRatio = (p,category) => p.percentStackRatioCategories?.[category]===true;
-const isStack = p => ['barv_stack','barh_stack'].includes(p.kind)||isPercentStack(p);
+const isAxislessStack=p=>AXISLESS_STACK_KINDS.includes(p?.kind);
+const isStack = p => ['barv_stack','barh_stack'].includes(p.kind)||isPercentStack(p)||isAxislessStack(p);
 const extendedStack=p=>!!p?.stackEntry&&isStack(p);
-function isStackEntryGT(gt){
+function isStackEntryGT(gt,preferredKind){
   if(markType(gt?.mark)!=='bar'||gt?.encoding?.order?.field!=='stack_order')return false;
   const {x,y}=gt.encoding;
   return (x?.stack==='zero'||y?.stack==='zero')&&(!x||!y||
+    preferredKind==='barh_stack_ratio'&&x?.stack==='zero'||
+    preferredKind==='barv_stack_ratio'&&y?.stack==='zero'||
     gt.data?.values?.some?.(row=>row&&Object.hasOwn(row,'absolute_value')));
 }
 const isHorizontal = p => p.kind.startsWith('barh')||p.kind==='boxplot_h'||p.kind.startsWith('histogram_h_');
@@ -52,7 +56,7 @@ const smoothTimeAxis=p=>isSmoothLine(p)?['x','y'].find(axis=>p[axis+'Type']==='t
 const isHeatmap = p => HEATMAP_KINDS.includes(p?.kind);
 const isHistogram = p => p.kind.startsWith('histogram_');
 const isHistogramStack = p => isHistogram(p)&&p.kind.endsWith('_stack');
-const hasLayerOrder = p => p.kind==='area_stack'||isHistogramStack(p)||isPercentStack(p);
+const hasLayerOrder = p => p.kind==='area_stack'||isHistogramStack(p)||isPercentStack(p)||isAxislessStack(p);
 const isNominalArea = p => isArea(p)&&p.xType==='nominal';
 const categoryField = p => isForest(p)||isRadar(p)||isBar(p)||isStat(p)||isNominalArea(p)?'category':lineCategoryAxis(p)??'x';
 const stackRank = (series,index) => series?.stackOrder??index;
@@ -310,6 +314,9 @@ function defaultProject(kind='scatter_1') {
   if(hasLayerOrder({kind}))series.forEach((s,i)=>s.stackOrder=i);
   const histogram=isHistogram({kind}),categories=isPie({kind})||isArea({kind})||histogram?[]:['A','B','C'];
   const axes={x:{p1:80,p2:560,v1:0,v2:10,type:'linear',reverse:false,calibrated:false},y:{p1:400,p2:50,v1:0,v2:100,type:'linear',reverse:false,calibrated:false}};
+  if(isAxislessStack({kind}))return ensureIdentities({kind,title:'',xTitle:'',yTitle:'',
+    xType:'quantitative',legend:true,errorBars:false,rows:[],series,categories,axes,
+    stackEntry:newStackEntry('percent','ratio')});
   if(isForest({kind}))return forestProject(kind,axes);
   if(isBubble({kind}))return ensureIdentities({kind,title:'',xTitle:'',yTitle:'',axes,rows:[],series,legend:multi,
     xType:'quantitative',categories:[],bubble:newBubbleSettings()});
@@ -924,7 +931,7 @@ function importSpec(input,preferredKind){
   if(!pie)checkBoxAxisFormats(spec);
   const errorGuide=errorBarAxisGuide(spec);
   const errorCurrency=isCurrencyFormat(errorGuide)&&!isPercentFormat(errorGuide)?errorGuide.format:undefined;
-  const stackEntryGT=isStackEntryGT(spec);
+  const stackEntryGT=isStackEntryGT(spec,preferredKind);
   if(stackEntryGT&&spec.data.values.some(row=>row&&Object.hasOwn(row,'absolute_value'))){
     const channel=stackEntryChannel(spec),def=channel&&spec.encoding[channel];
     if(def&&!isPercentFormat(def.axis))def.axis={...def.axis,format:DEFAULT_PERCENT_FORMAT};
@@ -989,7 +996,7 @@ function baseSpec(p,observation=row=>row) {
   const endpoints=stack&&!extra&&!percent&&p.stackEndpointMode==='explicit'&&stackNeedsEndpoints(p);
   const optional=percent||extra?[]:['lower','upper','start','end','path_order','stack_order'].filter(k=>ordered.every(r=>present(r[k]))&&(!stack||(['start','end'].includes(k)?endpoints:k==='stack_order'?!endpoints:true)));
   const stackKeys=p.series.map(s=>s.key);
-  const ranks=percent?new Map(p.series.map((s,i)=>[s.key,stackRank(s,i)])):null;
+  const ranks=percent||extra?new Map(p.series.map((s,i)=>[s.key,stackRank(s,i)])):null;
   const rows=ordered.map(r=>{
     const out=bar?{...(!single?{category:r.category}:{}),value:r.value}:{x:r.x,y:r.y};
     if(extra&&p.stackEntry.mode==='dual'&&finite(r.absolute_value))out.absolute_value=r.absolute_value;
@@ -998,7 +1005,7 @@ function baseSpec(p,observation=row=>row) {
     if(useCategoryIDs)out[categoryID]=categoryKey(categoryIdentity(r));
     for(const k of optional)out[k]=r[k];
     if(percent)out.stack_order=ranks.get(identity(r));
-    else if(stack&&!optional.includes('start')&&!optional.includes('stack_order'))out.stack_order=extra?(r.stack_order??stackKeys.indexOf(identity(r))):stackKeys.indexOf(identity(r));
+    else if(stack&&!optional.includes('start')&&!optional.includes('stack_order'))out.stack_order=extra?(r.stack_order??ranks.get(identity(r))):stackKeys.indexOf(identity(r));
     if(withSeries){out.series=!extra&&p.legend===false?'Series '+(seriesKeys.indexOf(identity(r))+1):r.series;if(repeatedSeries&&(extra||p.legend!==false))out.series_id='S'+(seriesKeys.indexOf(identity(r))+1);}
     return observation(orderRow(out),r);
   });
@@ -2482,6 +2489,7 @@ const labels={
   heatmap_dd:'离散 × 离散',heatmap_cc:'连续 × 连续',heatmap_dc:'横轴离散、纵轴连续',heatmap_cd:'横轴连续、纵轴离散',
   forest_1:'普通森林图',forest_pooled:'合并效应森林图',forest_grouped:'分组森林图',forest_n:'多系列森林图',
   barline_n:'柱线复合图 / 共用类别轴',barh_1:'单系列横向柱图',barh_n:'分组横向柱图',barv_1:'单系列纵向柱图',barv_n:'分组纵向柱图',barv_stack:'堆叠纵向柱图',barh_stack:'堆叠横向柱图',barv_stack_percent:'纵向百分比堆叠',barh_stack_percent:'横向百分比堆叠',line_1:'单系列折线图',line_n:'多系列折线图',line_smooth_1:'单系列平滑曲线',line_smooth_n:'多系列平滑曲线',scatter_1:'单系列散点图',scatter_n:'多系列散点图',scatter_bubble_1:'单系列气泡图',scatter_bubble_n:'多系列气泡图',area_1:'单系列面积图',area_n:'多系列面积图',area_stack:'堆叠面积图',pie:'饼图（含环形）',boxplot_v:'纵向箱线图',boxplot_h:'横向箱线图',
+  barh_stack_ratio:'横向无轴比例堆叠',barv_stack_ratio:'纵向无轴比例堆叠',
   histogram_v_1:'单系列纵向直方图',histogram_h_1:'单系列横向直方图',
   histogram_v_n:'重叠纵向直方图',histogram_h_n:'重叠横向直方图',
   histogram_v_stack:'堆叠纵向直方图',histogram_h_stack:'堆叠横向直方图'};
@@ -3530,7 +3538,7 @@ function targetComplete(t){
   if(discreteSmooth(p))return smoothFixedDone(p,t);
   if(isRadar(p))return radarTargetDone(t);
   const row=p.rows[targetIndex(t)];
-  if(extendedStack(p))return finite(row?.value);
+  if(extendedStack(p))return row?finite(row.value):skippedStackTarget(t);
   if(isPercentStack(p))return row?validPercent(row.value)||usesPercentStackRatio(p,t.category)&&finite(row.difference):skippedStackTarget(t);
   if(isStack(p))return !!row||skippedStackTarget(t);
   if(isNominalArea(p))return areaComplete(row);
@@ -3697,6 +3705,7 @@ $('dragAxis').onchange=()=>{assist().dragAxis=$('dragAxis').value;refresh();};
 for(const id of ['activeSeries','activeCategory'])$(id).onchange=()=>{const a=assist();a[id==='activeSeries'?'series':'category']=$(id).value;if(isStack(p))delete a.percentStackEndpoint;pendingStart=null;if(id==='activeSeries'&&(isBubble(p)||isHistogram(p)&&!isHistogramStack(p)))selected=-1;if(isBox(p)){selected=targetIndex(a);selectedHandle=boxHandle(a.boxField);hover=null;}refresh();};
 $('nextTarget').onclick=()=>{if(isStack(p)){delete assist().percentStackEndpoint;if(!isPercentStack(p))pendingStart=null;}if(!nextTarget())toast('所有类别和系列均已标注，可点击进度格复查');refresh();};
 $('skipPercentStack').onclick=()=>{
+  if(isAxislessStack(p)){skipStackEntrySeries();return;}
   const a=assist();
   change(()=>{
     (a[stackSkipField()]??={})[percentTargetKey(a)]=true;
@@ -5712,7 +5721,7 @@ $('exportTables').onclick=async()=>{
 $('batchExport').onclick=async()=>{stash();const items=visibleQueue();if(!items.length){toast('当前项目还没有图像');return;}const report=[],entries=[],names=new Set();for(const q of items){let reason='',spec,tables;try{if(!q.project.reviewed)throw Error('尚未核对');spec=makeSpec(q.project);window.vega.parse(radarGT(spec)?radarPreview(spec,q.project):(smoothGT(spec)?compileStudioVega(renderSpec(spec,q.project),window.vegaLite):window.vegaLite.compile(forestGT(spec)||extendedStack(q.project)?renderSpec(spec,q.project):spec).spec));tables=tableFiles(spec,'tables');}catch(e){reason=e.message;}let name=safeExportName(q.name);for(let n=2;names.has(name);n++)name=safeExportName(q.name).replace(/\.gt\.json$/,'-'+n+'.gt.json');if(!reason){names.add(name);spec=exportSchema(spec);entries.push({name:'gt/'+name,text:JSON.stringify(spec,null,2)},...tables.map(t=>({...t,name:'tables/'+name.slice(0,-8)+'/'+t.name.slice(7)})));}report.push({image:q.name,id:q.id,status:reason?'skipped':'exported',file:reason?null:'gt/'+name,reason:reason||null});}entries.push({name:'export-report.json',text:JSON.stringify({project:projectName(),exported:names.size,skipped:report.filter(q=>q.status==='skipped').length,images:report},null,2)});downloadBlob(projectName().replace(/[<>:"/\\|?*]/g,'_')+'.gt.zip',new Blob([zipBytes(entries)],{type:'application/zip'}));toast('批量导出 '+names.size+' 张；跳过 '+report.filter(q=>q.status==='skipped').length+' 张（原因见 ZIP 内清单）');queueUI();};
 $('copyGT').onclick=async()=>{if(!lastSpec){toast('暂无有效 GT');return;}try{await navigator.clipboard.writeText(JSON.stringify(lastSpec,null,2));toast('JSON 已复制');}catch{toast('无法访问剪贴板，请使用导出 GT');}};
 $('openProject').onclick=()=>$('projectInput').click();$('importSpec').onclick=()=>$('specInput').click();
-async function restore(data){if(data.format!=='chart-studio-project'||![1,2].includes(data.version)||!data.current?.project||!Array.isArray(data.queue))throw Error('不是受支持的 Chart Studio 工程');const all=[data.current.project,...data.queue.map(q=>q.project)];for(const item of all){if(item?.kind==='radar_stack')migrateRadarProject(item);if(!labels[item.kind]||!Array.isArray(item.rows)||!item.axes?.x||!item.axes?.y||!Array.isArray(item.series))throw Error('工程结构不完整');if(isHeatmap(item))checkHeatmapProject(item);if(isRadar(item))checkRadarProject(item);if(isBubble(item))checkBubbleProject(item);if(isForest(item))checkForestProject(item);}const nextProjects=data.version===2?data.projects||[]:[];if(!Array.isArray(nextProjects)||nextProjects.some(q=>!q.id||typeof q.name!=='string')||new Set(nextProjects.map(q=>q.id)).size!==nextProjects.length)throw Error('项目列表无效');if(new Set(data.queue.map(q=>q.id)).size!==data.queue.length||data.queue.some(q=>typeof q.id!=='string'))throw Error('图像列表 ID 无效');const projectIds=new Set(nextProjects.map(q=>q.id));const active=data.queue.find(q=>q.id===data.activeId);if(data.activeId&&!active)throw Error('当前图像 ID 不存在');if(data.version===2&&active&&(active.projectId??null)!==(data.currentProjectId||null))throw Error('当前图像与所选项目不一致');if(data.version===2&&(data.currentProjectId&&!projectIds.has(data.currentProjectId)||data.queue.some(q=>q.projectId&&!projectIds.has(q.projectId))))throw Error('图像所属项目不存在');if(data.current.image)await new Promise((resolve,reject)=>{const im=new Image();im.onload=resolve;im.onerror=()=>reject(Error('工程原图无法读取'));im.src=data.current.image;});activationVersion++;queue=clone(data.queue);for(const q of queue){preserveLegacyHeatmapIntervals(q.project);restoreHistogramBins(ensureIdentities(q.project));}projects=clone(nextProjects);currentProjectId=data.version===2?data.currentProjectId||null:null;activeId=data.activeId;p=restoreHistogramBins(ensureIdentities(clone(data.current.project)));preserveLegacyHeatmapIntervals(p);p.errorBars=hasErrors(p);imageData=data.current.image;fileName=data.current.name||'';image=null;hover=null;pendingStart=null;drag=null;clearAnnotationHistory();resetTemporaryView();selected=-1;if(imageData)await loadImage(imageData);else{$('empty').style.display='flex';$('magnifier').hidden=true;draw();}$('fileName').textContent=fileName||'未命名工程';queueUI();refresh(true);resumeTool();}
+async function restore(data){if(data.format!=='chart-studio-project'||![1,2].includes(data.version)||!data.current?.project||!Array.isArray(data.queue))throw Error('不是受支持的 Chart Studio 工程');const all=[data.current.project,...data.queue.map(q=>q.project)];for(const item of all){if(item?.kind==='radar_stack')migrateRadarProject(item);if(!labels[item.kind]||!Array.isArray(item.rows)||!item.axes?.x||!item.axes?.y||!Array.isArray(item.series))throw Error('工程结构不完整');if(isStack(item))migrateAxislessStack(item);if(isHeatmap(item))checkHeatmapProject(item);if(isRadar(item))checkRadarProject(item);if(isBubble(item))checkBubbleProject(item);if(isForest(item))checkForestProject(item);}const nextProjects=data.version===2?data.projects||[]:[];if(!Array.isArray(nextProjects)||nextProjects.some(q=>!q.id||typeof q.name!=='string')||new Set(nextProjects.map(q=>q.id)).size!==nextProjects.length)throw Error('项目列表无效');if(new Set(data.queue.map(q=>q.id)).size!==data.queue.length||data.queue.some(q=>typeof q.id!=='string'))throw Error('图像列表 ID 无效');const projectIds=new Set(nextProjects.map(q=>q.id));const active=data.queue.find(q=>q.id===data.activeId);if(data.activeId&&!active)throw Error('当前图像 ID 不存在');if(data.version===2&&active&&(active.projectId??null)!==(data.currentProjectId||null))throw Error('当前图像与所选项目不一致');if(data.version===2&&(data.currentProjectId&&!projectIds.has(data.currentProjectId)||data.queue.some(q=>q.projectId&&!projectIds.has(q.projectId))))throw Error('图像所属项目不存在');if(data.current.image)await new Promise((resolve,reject)=>{const im=new Image();im.onload=resolve;im.onerror=()=>reject(Error('工程原图无法读取'));im.src=data.current.image;});activationVersion++;queue=clone(data.queue);for(const q of queue){preserveLegacyHeatmapIntervals(q.project);restoreHistogramBins(ensureIdentities(q.project));}projects=clone(nextProjects);currentProjectId=data.version===2?data.currentProjectId||null:null;activeId=data.activeId;p=restoreHistogramBins(ensureIdentities(clone(data.current.project)));preserveLegacyHeatmapIntervals(p);p.errorBars=hasErrors(p);imageData=data.current.image;fileName=data.current.name||'';image=null;hover=null;pendingStart=null;drag=null;clearAnnotationHistory();resetTemporaryView();selected=-1;if(imageData)await loadImage(imageData);else{$('empty').style.display='flex';$('magnifier').hidden=true;draw();}$('fileName').textContent=fileName||'未命名工程';queueUI();refresh(true);resumeTool();}
 $('projectInput').onchange=async e=>{try{await restore(JSON.parse(await e.target.files[0].text()));toast('工程已恢复');}catch(err){toast('打开失败：'+err.message);}e.target.value='';};
 $('specInput').onchange=async e=>{try{const next=importSpec(JSON.parse(await e.target.files[0].text()),p.kind);next.errorBars=hasErrors(next);change(()=>{keepOtherAreaMode(p,next);keepOtherLineModes(p,next);p={...next,evidence:next.rows.map(row=>({role:'transcribed',source:'imported_gt',...(extendedStack(next)&&finite(row.absolute_value)?{absoluteOverride:true}:{}),...(isPercentStack(next)||extendedStack(next)?{valueOverride:true}:{})})),reviewed:false};for(const a of Object.values(p.axes))a.calibrated=false;selected=-1;},{form:true,resetHistory:true});setTool('select');toast('GT 已导入；像素证据需重新标注');}catch(err){toast('导入失败：'+err.message);}e.target.value='';};
 function db(){return new Promise((resolve,reject)=>{const r=indexedDB.open('chart-studio',1);r.onupgradeneeded=()=>r.result.createObjectStore('drafts');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}

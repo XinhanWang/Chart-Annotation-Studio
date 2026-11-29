@@ -275,13 +275,12 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 </section>
 <section id="stackEntrySetup" hidden>
 <div class="assist-controls">
-<label>堆叠校准<select id="stackEntryCalibration"><option value="axis">坐标轴校准</option><option value="ratio">无轴比例校准</option></select></label>
 <label>数据录入<select id="stackEntryMode"><option value="absolute">绝对值</option><option value="percent">百分比</option><option value="dual">双数值</option></select></label>
 <label class="check"><input type="checkbox" id="stackEntrySingle"> 单根柱无类别轴</label>
 <label>堆叠段数<input type="number" min="1" max="10000" step="1" id="stackEntryCount"></label>
 <button type="button" id="stackEntrySetCount">设置段数</button>
 </div>
-<div class="assist-controls" id="stackEntryCaptureControls" hidden>
+<div class="assist-controls">
 <label>当前柱绝对总量（可选）<input type="number" min="0" step="any" id="stackEntryTotal"></label>
 <button type="button" id="stackEntryStart">开始取点 / 重测</button>
 <span id="stackEntryStatus" role="status"></span>

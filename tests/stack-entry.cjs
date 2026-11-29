@@ -7,7 +7,7 @@ const scripts=[...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(m=>m[
 const ctx=vm.createContext({console,performance,structuredClone,setTimeout,clearTimeout});
 for(const token of ['.vega={}', '.vegaLite={}'])vm.runInContext(scripts.find(s=>s.includes(token)),ctx);
 vm.runInContext(html.split('<script type="module">')[1].split('const $=id=>')[0]+
-  'globalThis.api={defaultProject,makeSpec,importSpec,renderSpec,validate,enableStackEntry,switchStackEntryMode,recalculateStackEntry};',ctx);
+  'globalThis.api={defaultProject,makeSpec,importSpec,renderSpec,validate,migrateAxislessStack,switchStackEntryMode,recalculateStackEntry};',ctx);
 const {api,vega,vegaLite}=ctx;
 const {exportTables}=require('../vendor/vega-lite-table-export.js');
 const plain=value=>JSON.parse(JSON.stringify(value));
@@ -15,6 +15,7 @@ const fixture=name=>JSON.parse(fs.readFileSync('examples/stack-entry/'+name+'.gt
 const names=['horizontal-absolute','vertical-absolute','horizontal-percent','vertical-percent','horizontal-dual'];
 for(const name of names)test(name+' round-trips and renders stacked bars with scientific labels',async()=>{
   const gt=fixture(name),project=api.importSpec(gt);
+  assert.equal(project.kind,name.startsWith('horizontal')?'barh_stack_ratio':'barv_stack_ratio');
   assert.deepEqual(plain(api.makeSpec(project)),gt);
   const preview=api.renderSpec(gt,project), [chart,labels]=preview.vconcat;
   assert(chart.encoding[name.startsWith('horizontal')?'x':'y'].axis===null);
@@ -91,4 +92,30 @@ test('measured ratios, known totals and independent manual overrides use shared 
   api.switchStackEntryMode(p,'dual');
   assert.equal(api.makeSpec(p).data.values[0].value,.1255);
   assert.equal(api.makeSpec(p).data.values[0].absolute_value,0);
+});
+
+
+test('categorized compact GT uses the selected axisless subtype without changing its table',()=>{
+  const gt=fixture('vertical-percent');
+  gt.encoding.x={field:'category',type:'nominal',sort:null};
+  gt.data.values.forEach(row=>row.category='A');
+  const p=api.importSpec(gt,'barv_stack_ratio');
+  assert.equal(p.kind,'barv_stack_ratio');
+  assert.equal(p.stackEntry.calibration,'ratio');
+  assert.deepEqual(plain(api.makeSpec(p)),gt);
+  assert.equal(api.renderSpec(gt,p).vconcat[0].encoding.x.axis,null);
+});
+test('legacy ratio workspace migration preserves stored ranks and measured rows',()=>{
+  const gt=fixture('horizontal-percent');
+  gt.data.values.forEach((row,i)=>row.stack_order=i*2);
+  const p=api.importSpec(gt);
+  p.kind='barh_stack_percent';
+  const series=p.series[0].key,draftKey=JSON.stringify(['B',series]),missingKey=JSON.stringify(['C',series]);
+  p.stackEntry.draft={category:'B',series:[series],points:[{x:10,y:20}],calibration:'ratio'};
+  p.assist={skippedPercentSegments:{[draftKey]:true,[missingKey]:true}};
+  api.migrateAxislessStack(p);
+  assert.equal(p.kind,'barh_stack_ratio');
+  assert.deepEqual(plain(p.assist.skippedStackSegments),{[missingKey]:true});
+  assert.deepEqual(plain(p.stackEntry.draft.points),[{x:10,y:20}]);
+  assert.deepEqual(plain(api.makeSpec(p)),gt);
 });

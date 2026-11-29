@@ -35,22 +35,31 @@ async function run(fixture){
       clientX:rect.left+x*rect.width/size.width,clientY:rect.top+y*rect.height/size.height}));
   }
   const history=action=>document.querySelector(`[data-history-scope="data"][data-history-action="${action}"]`).click();
-  function setup(kind){
-    edit($('kind'),kind);
-    edit($('stackEntryCalibration'),'ratio');
-    edit($('stackEntrySingle'),true);
+  function setCount(){
     $('stackEntryCount').value='3';
     $('stackEntrySetCount').click();
+  }
+  function setup(kind,single=true){
+    edit($('kind'),kind);
+    if(single)edit($('stackEntrySingle'),true);
+    setCount();
   }
   window.confirm=()=>true;
   await $('demo').onclick();
   edit($('family'),'bar');
   const kindsBefore=[...$('kind').options].map(o=>o.value);
-  check(project().stackEntry===undefined&&kindsBefore.includes('barv_stack_percent')&&kindsBefore.includes('barh_stack'),
-    'the bar family retains existing kinds and defaults');
-  setup('barh_stack');
+  check(project().stackEntry===undefined&&kindsBefore.includes('barh_stack_ratio')&&kindsBefore.includes('barv_stack_ratio'),
+    'two axisless subtypes are selectable under the bar family');
+  for(const kind of ['barh_stack','barv_stack','barh_stack_percent','barv_stack_percent']){
+    edit($('kind'),kind);
+    if(!$('stackEntrySetup').hidden||$('calibrationPanel').hidden||project().stackEntry)
+      throw Error('legacy stacked subtype changed '+kind);
+  }
+  check(true,'all four legacy stack subtypes retain their original controls');
+  setup('barh_stack_ratio');
   check(project().series.length===3&&$('calibrationPanel').hidden&&$('categoryLabel').hidden&&
-    $('stackEntryMode').value==='percent','ratio setup uses the specified segment count and omits the category axis');
+    $('stackEntryMode').value==='percent'&&!$('stackEntryStart').closest('[hidden]')&&
+    !$('stackEntryTotal').closest('[hidden]'),'ratio setup uses the specified segment count and omits the category axis');
   $('stackEntryStart').click();
   point(85,200);
   check($('stackEntryStatus').textContent.includes('整柱终点'),'ratio capture requests the whole endpoint before the shared boundaries');
@@ -78,12 +87,15 @@ async function run(fixture){
   check(gt().data.values[0].absolute_value===0&&$('preview').textContent.includes('12.6% · 0'),
     'removing the total omits unprinted companion values and keeps printed ones');
   const manualDual=gt();
-  await upload('projectInput',chartStudio.bundle);
+  const previousWorkspace=chartStudio.bundle;
+  previousWorkspace.current.project.kind='barh_stack';
+  for(const item of previousWorkspace.queue)if(item.project.kind==='barh_stack_ratio')item.project.kind='barh_stack';
+  await upload('projectInput',previousWorkspace);
   await settle(()=>snapshot().renderOk&&same(gt(),manualDual));
-  check(project().stackEntry.calibration==='ratio'&&project().evidence[0].absoluteOverride,
-    'workspace restores ratio capture and manual overrides');
+  check(project().kind==='barh_stack_ratio'&&project().stackEntry.calibration==='ratio'&&project().evidence[0].absoluteOverride,
+    'a previous ratio workspace migrates to the subtype and restores its manual overrides');
 
-  setup('barv_stack_percent');
+  setup('barv_stack_ratio');
   edit($('stackEntryMode'),'absolute');
   $('stackEntryStart').click();point(250,400);point(250,100);point(250,350);point(250,150);
   await settle(()=>project().rows.length===3);
@@ -94,7 +106,7 @@ async function run(fixture){
     !gt().encoding.y.axis&&gt().data.values.every(row=>!('absolute_value' in row)),
     'vertical ratio uses bottom-to-top measurement and exports only absolute values');
 
-  setup('barv_stack');
+  setup('barv_stack_ratio');
   edit($('stackEntryMode'),'absolute');
   $('addRow').click();edit(cell(0,'value'),78);
   $('addRow').click();edit(cell(1,'value'),518);
@@ -103,14 +115,50 @@ async function run(fixture){
   check(!Object.keys(project().stackEntry.geometry).length&&same(gt().data.values.map(row=>row.value),[78,518,22]),
     'absolute data can be entered without a total or pixel clicks');
 
-  setup('barh_stack');
-  edit($('stackEntryCalibration'),'axis');edit($('stackEntryMode'),'dual');
+  setup('barh_stack_ratio',false);
+  const [firstCategory,secondCategory]=project().categoryObjects.map(category=>category.key);
+  const second=project().series[1].key;
+  edit($('activeCategory'),firstCategory);
+  $('stackEntryStart').click();point(80,130);point(480,130);point(180,130);
+  check($('activeSeries').value===second&&!$('skipPercentStack').disabled,
+    'multi-bar capture selects the next series and enables skipping if it is absent');
+  $('skipPercentStack').click();
+  await settle(()=>snapshot().renderOk&&gt()?.data.values.length===2);
+  check(same(gt().data.values.map(row=>[row.category,row.series,row.value,row.stack_order]),[
+    ['A','Series 1',.25,0],['A','Series 3',.75,2]
+  ])&&$('activeCategory').value===secondCategory,
+    'skipping the current series preserves the existing shared boundary, omits the row and advances to the next bar');
+  history('undo');
+  check(project().rows.length===0&&$('activeCategory').value===firstCategory&&
+    $('stackEntryStatus').textContent.includes('第 2 个段间边界'),'undo restores the skipped series and the in-progress capture');
+  history('redo');
+  $('stackEntryStart').click();point(80,220);point(480,220);point(180,220);point(380,220);
+  await settle(()=>snapshot().renderOk&&gt()?.data.values.length===5);
+  check(gt().data.values.some(row=>row.category==='B'&&row.series==='Series 2')&&
+    !gt().data.values.some(row=>row.category==='A'&&row.series==='Series 2'),'a skip applies only to the selected category');
+  for(const key of [firstCategory,secondCategory])
+    edit(document.querySelector(`[data-category="${key}"]`),'');
+  await settle(()=>snapshot().renderOk&&gt()?.encoding.y?.field==='category_id');
+  check(same(gt().data.values.map(row=>row.category_id),['C1','C1','C2','C2','C2'])&&
+    gt().data.values.every(row=>row.category==='null'),
+    'multiple unlabeled bars retain separate identities and the skipped-series gap');
+  const multiple=gt();
+  await upload('specInput',multiple);
+  await settle(()=>snapshot().renderOk&&same(gt(),multiple));
+  check(project().kind==='barh_stack_ratio'&&$('calibrationPanel').hidden,'categorized GT re-imports in the selected axisless subtype');
+
+  edit($('kind'),'barh_stack');
+  const oldAxisProject=chartStudio.bundle;
+  oldAxisProject.current.project.stackEntry={mode:'dual',calibration:'axis',totals:{},geometry:{},draft:null};
+  await upload('projectInput',oldAxisProject);
+  setCount();
+  edit($('stackEntrySingle'),true);
   const tick=field=>$('axisFields').querySelector(`[data-axis="x"][data-field="${field}"]`);
   for(const [field,value] of Object.entries({p1:80,p2:560,v1:0,v2:480}))edit(tick(field),value);
   $('stackEntryStart').click();point(80,200);point(140,200);point(380,200);point(560,200);
   await settle(()=>snapshot().renderOk&&gt()?.data.values[0]?.absolute_value===60);
   check(same(gt().data.values.map(row=>[row.value,row.absolute_value]),[[.125,60],[.5,240],[.375,180]]),
-    'optional dual entry also applies to an existing numeric-axis calibration');
+    'previous workspaces with dual entry retain their existing numeric-axis calibration');
   edit(cell(1,'absolute_value'),0);edit(tick('v2'),960);
   await settle(()=>snapshot().renderOk&&gt()?.data.values[0]?.absolute_value===120);
   check(same(gt().data.values.map(row=>[row.value,row.absolute_value]),[[.125,120],[.5,0],[.375,360]]),
@@ -131,5 +179,5 @@ async function run(fixture){
 }
 const fixture=JSON.parse(await readFile(new URL('../examples/stack-entry/horizontal-dual.gt.json',import.meta.url),'utf8'));
 const checks=await runInPage(`(${run.toString()})(${JSON.stringify(fixture)})`,process.argv[2]);
-assert.equal(checks.length,17);
+assert.equal(checks.length,24);
 console.log(JSON.stringify(checks,null,2));
