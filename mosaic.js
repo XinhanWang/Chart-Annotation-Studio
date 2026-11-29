@@ -9,27 +9,41 @@ const mosaicAutomatic=mode=>mode!=='absolute'&&mode!=='percent';
 const mosaicAutoAbsolute=mode=>mosaicAutomatic(mode)&&!mosaicPercent(mode);
 const mosaicCompanion=(p,level)=>mosaicDual(p.mosaic.modes[level])?
   MOSAIC_LEVELS[level][mosaicPercent(p.mosaic.modes[level])?'absolute':'share']:null;
-const newMosaicCalibration=()=>({primary:{points:[null,null],values:[null,null]},secondary:{points:[null,null],values:[null,null]}});
+const newMosaicSpan=()=>({points:[null,null],spanValue:null});
+const newMosaicCalibration=()=>({primary:newMosaicSpan(),secondary:{}});
 function migrateMosaicCalibration(p){
-  if(!p.mosaic||p.mosaic.calibration!==undefined)return;
+  if(!p.mosaic)return;
   const m=p.mosaic;
-  m.calibration=newMosaicCalibration();
-  if(m.modes?.primary&&mosaicPercent(m.modes.primary)&&p.categoryObjects?.some(group=>finite(group.category_absolute_value)))
-    m.modes.primary='dualPercent';
-  if(m.modes?.secondary&&mosaicPercent(m.modes.secondary)&&p.rows.some(row=>finite(row.absolute_value)))
-    m.modes.secondary='dualPercent';
-  else if(m.modes?.secondary==='absolute'&&p.rows.some(row=>finite(row.total_share)))m.modes.secondary='dualAbsolute';
+  if(m.calibration===undefined){
+    m.calibration=newMosaicCalibration();
+    if(m.modes?.primary&&mosaicPercent(m.modes.primary)&&p.categoryObjects?.some(group=>finite(group.category_absolute_value)))
+      m.modes.primary='dualPercent';
+    if(m.modes?.secondary&&mosaicPercent(m.modes.secondary)&&p.rows.some(row=>finite(row.absolute_value)))
+      m.modes.secondary='dualPercent';
+    else if(m.modes?.secondary==='absolute'&&p.rows.some(row=>finite(row.total_share)))m.modes.secondary='dualAbsolute';
+    return;
+  }
+  if(!Array.isArray(m.calibration?.primary?.values)&&!Array.isArray(m.calibration?.secondary?.values))return;
+  function migrate(record){
+    const [a,b]=record?.values??[];
+    const difference=finite(a)&&finite(b)?Math.abs(decimalDifference(a,b)):null;
+    return {points:record?.points??[null,null],spanValue:finite(difference)&&difference>0?difference:null};
+  }
+  const primary=migrate(m.calibration.primary),secondary=migrate(m.calibration.secondary);
+  m.calibration={primary,secondary:Object.fromEntries((p.categoryObjects??[]).map(({key})=>[key,copy(secondary)]))};
+  if(m.calibrationTarget?.level==='secondary')delete m.calibrationTarget;
 }
-function mosaicCalibration(p,level){
-  const record=p.mosaic.calibration?.[level],axis=mosaicAxis(p,level);
-  const [p1,p2]=record?.points.map(pt=>pt?.[axis])??[];
-  const [v1,v2]=record?.values??[];
-  const cal={p1,p2,v1,v2,type:'linear'};
-  try{
-    axisTransform(cal);
-    const unitsPerPixel=Math.abs(decimalDifference(v2,v1)/decimalDifference(p2,p1));
-    return finite(unitsPerPixel)&&unitsPerPixel>0?{unitsPerPixel}:null;
-  }catch{return null;}
+function mosaicCalibrationRecord(p,level,category){
+  const calibration=p.mosaic.calibration;
+  return level==='primary'?calibration.primary:calibration.secondary[category];
+}
+function mosaicCalibration(p,level,category){
+  const record=mosaicCalibrationRecord(p,level,category),axis=mosaicAxis(p,level);
+  const [start,end]=record?.points??[];
+  if(!start||!end||!finite(record.spanValue)||record.spanValue<=0)return null;
+  const distance=Math.abs(decimalDifference(end[axis],start[axis]));
+  const unitsPerPixel=record.spanValue/distance;
+  return finite(unitsPerPixel)&&unitsPerPixel>0?{unitsPerPixel}:null;
 }
 const mosaicAxis=(p,level)=>(p.kind==='mosaic_h')===(level==='primary')?'y':'x';
 function mosaicProject(kind,axes){
@@ -73,13 +87,16 @@ function checkMosaicProject(p){
     if(!entry||!Array.isArray(entry.keys)||!Array.isArray(entry.points)||!entry.points.every(point)||
       entry.keys.some(key=>typeof key!=='string')||entry.points.length>=entry.keys.length)fail();
   }
-  for(const level of Object.keys(MOSAIC_LEVELS)){
-    const cal=m.calibration?.[level];
-    if(!MOSAIC_MODES.includes(m.modes[level])||!finite(m.gaps[level])||m.gaps[level]<0||
-      !Array.isArray(cal?.points)||cal.points.length!==2||!cal.points.every(pt=>pt===null||point(pt))||
-      !Array.isArray(cal.values)||cal.values.length!==2||!cal.values.every(value=>value===null||finite(value)))fail();
-  }
-  if(m.calibrationTarget&&(!Object.hasOwn(MOSAIC_LEVELS,m.calibrationTarget.level)||![0,1].includes(m.calibrationTarget.index)))fail();
+  for(const level of Object.keys(MOSAIC_LEVELS))
+    if(!MOSAIC_MODES.includes(m.modes[level])||!finite(m.gaps[level])||m.gaps[level]<0)fail();
+  const validRecord=cal=>Array.isArray(cal?.points)&&cal.points.length===2&&cal.points.every(pt=>pt===null||point(pt))&&
+    (cal.spanValue===null||finite(cal.spanValue)&&cal.spanValue>0);
+  if(!validRecord(m.calibration?.primary)||!m.calibration.secondary||Array.isArray(m.calibration.secondary)||
+    typeof m.calibration.secondary!=='object'||
+    Object.entries(m.calibration.secondary).some(([key,cal])=>!keys.has(key)||!validRecord(cal)))fail();
+  const target=m.calibrationTarget;
+  if(target&&(!Object.hasOwn(MOSAIC_LEVELS,target.level)||![0,1].includes(target.index)||
+    target.level==='secondary'&&!keys.has(target.category)))fail();
 }
 function validateMosaic(p,issue){
   try{checkMosaicProject(p);checkMosaicBoundaries(p);}
@@ -310,7 +327,7 @@ function recalculateMosaic(p){
   function apply(level,entries,category){
     const mode=p.mosaic.modes[level];
     if(!mosaicAutomatic(mode)||!entries.length||entries.every(item=>item.manual))return;
-    const percentage=mosaicPercent(mode),cal=percentage?null:mosaicCalibration(p,level);
+    const percentage=mosaicPercent(mode),cal=percentage?null:mosaicCalibration(p,level,category);
     const {field}=MOSAIC_LEVELS[level],extent=mosaicExtent(p,level);
     const entry=mosaicValidBoundarySet(p,level,category,entries);
     let estimates;

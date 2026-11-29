@@ -141,14 +141,31 @@ test('two absolute scales independently measure segment differences with gaps an
   p.mosaic.primary={keys:[a.key,b.key],points:[{x:50,y:25}]};
   p.mosaic.secondary[a.key]={keys:p.rows.slice(0,2).map(row=>row._mosaicKey),points:[{x:35,y:65}]};
   p.mosaic.gaps={primary:10,secondary:20};
-  p.mosaic.calibration.primary={points:[{x:10,y:15},{x:60,y:15}],values:[100,200]};
-  p.mosaic.calibration.secondary={points:[{x:10,y:115},{x:10,y:15}],values:[1000,600]};
+  p.mosaic.calibration.primary={points:[{x:10,y:15},{x:60,y:15}],spanValue:100};
+  p.mosaic.calibration.secondary[a.key]={points:[{x:10,y:115},{x:10,y:15}],spanValue:400};
+  p.mosaic.calibration.secondary[b.key]={points:[{x:10,y:15},{x:10,y:115}],spanValue:300};
   for(const item of [...p.categoryObjects,...p.rows])item.manual=false;
   p.rows[0].share=0;
   api.recalculateMosaic(p);
   const rows=api.makeSpec(p).data.values;
-  assert.deepEqual(plain(rows.map(row=>[row.category_value,row.value])),[[70,160],[70,160],[110,400]]);
+  assert.deepEqual(plain(rows.map(row=>[row.category_value,row.value])),[[70,160],[70,160],[110,300]]);
   assert.equal(rows[0].share,0);
   assert(!('share' in rows[1]));
   assert(!api.makeSpec(p).encoding.x.axis&&!api.makeSpec(p).encoding.y.axis);
+});
+
+
+test('old continuous ticks migrate to span amounts and independent secondary drafts',()=>{
+  const p=api.importSpec(fixture('both-absolute'));
+  const [a,b]=p.categoryObjects;
+  p.mosaic.calibration={
+    primary:{points:[{x:10,y:15},{x:60,y:15}],values:[100,200]},
+    secondary:{points:[{x:10,y:115},{x:10,y:15}],values:[1000,600]}
+  };
+  api.migrateMosaicCalibration(p);
+  assert.equal(p.mosaic.calibration.primary.spanValue,100);
+  assert.equal(p.mosaic.calibration.secondary[a.key].spanValue,400);
+  p.mosaic.calibration.secondary[a.key].spanValue=100;
+  assert.equal(p.mosaic.calibration.secondary[b.key].spanValue,400);
+  assert.deepEqual(plain(api.makeSpec(p)),fixture('both-absolute'));
 });

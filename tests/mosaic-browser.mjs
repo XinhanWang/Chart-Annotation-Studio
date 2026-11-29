@@ -158,43 +158,50 @@ async function run(fixture){
   groups(['Alpha','Beta'],[2,1]);
   for(const [i,name] of ['S1','S2','S1'].entries())edit(cell(i,'series'),name);
   edit($('mosaicPrimaryMode'),'dualAbsolute');edit($('mosaicSecondaryMode'),'autoAbsolute');
-  const cal=(level,index)=>document.querySelector(`[data-mosaic-calibration="${level}"] [data-mosaic-cal-value="${index}"]`);
+  const cal=level=>document.querySelector(`[data-mosaic-calibration="${level}"] [data-mosaic-cal-value]`);
   const pickCal=(level,index)=>document.querySelector(`[data-mosaic-calibration="${level}"] [data-mosaic-cal-point="${index}"]`).click();
   check(!$('mosaicCalibration').hidden&&document.querySelector('[data-mosaic-calibration="primary"] legend').textContent.includes('Y')&&
     document.querySelector('[data-mosaic-calibration="secondary"] legend').textContent.includes('X'),
     'absolute modes expose independent calibration panels for their respective dimensions');
+  const [alpha,beta]=project().categoryObjects.map(({key})=>key);
   tool('point');point(90,60);point(90,160);
-  check($('targetHint').textContent.includes('填写两个不同的校准数值')&&!project().mosaic.bounds.length,
-    'two pixel reference points request matching numeric values before geometry capture');
-  edit(cal('primary',0),50);edit(cal('primary',1),150);
+  check($('targetHint').textContent.includes('填写两点间距对应的值')&&!project().mosaic.bounds.length&&
+    $('mosaicCalibration').querySelector('[data-mosaic-calibration="primary"]').querySelectorAll('input').length===1,
+    'two reference points request one span amount before geometry capture');
+  edit(cal('primary'),100);
+  check($('targetHint').textContent.includes('整体左上角'),'primary span calibration advances to the shared geometry');
+  point(80,60);point(480,360);point(110,180);
   pickCal('secondary',0);point(80,70);point(280,70);
-  edit(cal('secondary',0),200);edit(cal('secondary',1),100);
-  check($('targetHint').textContent.includes('整体左上角'),'both absolute calibrations advance to the shared geometry');
-  point(80,60);point(480,360);point(110,180);point(200,100);
+  edit(cal('secondary'),100);point(200,100);
+  check($('mosaicActiveGroup').value===beta&&$('targetHint').textContent.includes('Beta')&&cal('secondary').value==='',
+    'the next subgroup requests its own calibration span and starts empty');
+  point(90,250);point(290,250);edit(cal('secondary'),50);
   await settle(()=>snapshot().renderOk&&gt()?.data.values[0]?.value===60);
-  check(same(gt().data.values.map(row=>[row.category_value,row.value]),[[120,60],[120,140],[180,200]])&&
+  check(same(gt().data.values.map(row=>[row.category_value,row.value]),[[120,60],[120,140],[180,100]])&&
     !gt().encoding.x.axis&&!gt().encoding.y.axis&&gt().data.values.every(row=>!('category_share' in row)&&!('share' in row)),
-    'both dimensions auto-measure absolute sizes with consistent GT and empty companions');
+    'absolute measurements use independent subgroup scales with empty companions');
+  edit($('mosaicActiveGroup'),alpha);
   edit(group(0,'category_share'),'0%');
   edit($('mosaicSecondaryMode'),'dualAbsolute');
   edit(cell(0,'share'),'30.123%');
   edit(cell(0,'value'),27.123456789);
-  edit(cal('secondary',1),0);
+  edit(cal('secondary'),200);
   await settle(()=>snapshot().renderOk&&gt()?.data.values[1]?.value===280);
-  check(same(gt().data.values.map(row=>row.value),[27.123456789,280,400])&&
+  check(same(gt().data.values.map(row=>row.value),[27.123456789,280,100])&&
     gt().data.values[0].category_share===0&&gt().data.values[0].share===.30123&&
     !('share' in gt().data.values[1])&&!('category_share' in gt().data.values[2]),
     'recalibration updates only the primary metric and keeps manual values and optional shares');
   history('undo');
   await settle(()=>snapshot().renderOk&&gt()?.data.values[1]?.value===140);
-  check(gt().data.values[0].share===.30123&&project().mosaic.calibration.secondary.values[1]===100,
+  check(gt().data.values[0].share===.30123&&project().mosaic.calibration.secondary[alpha].spanValue===100,
     'undo restores the previous scale and keeps the optional percentage');
   history('redo');
   await settle(()=>snapshot().renderOk&&gt()?.data.values[1]?.value===280);
   const calibrated=gt();
   await upload('projectInput',chartStudio.bundle);
   await settle(()=>snapshot().renderOk&&same(gt(),calibrated));
-  check(project().mosaic.calibration.secondary.values[1]===0,'workspace restores numeric calibration and measured data');
+  check(project().mosaic.calibration.secondary[alpha].spanValue===200&&
+    project().mosaic.calibration.secondary[beta].spanValue===50,'workspace restores each subgroup span calibration and measured data');
   edit($('mosaicSecondaryMode'),'autoAbsolute');
   await settle(()=>snapshot().renderOk&&!('share' in gt().data.values[0]));
   check(gt().data.values[0].value===27.123456789,'single absolute mode exports only its numeric data');
@@ -226,5 +233,5 @@ async function run(fixture){
 }
 const fixture=JSON.parse(await readFile(new URL('../examples/mosaic/horizontal.gt.json',import.meta.url),'utf8'));
 const checks=await runInPage(`(${run.toString()})(${JSON.stringify(fixture)})`,process.argv[2]);
-assert.equal(checks.length,35);
+assert.equal(checks.length,36);
 console.log(JSON.stringify(checks,null,2));
