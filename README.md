@@ -22,6 +22,10 @@ Browser-based scientific chart annotation with original-pixel calibration, inter
 
 缩放、平移和临时隐藏只影响当前视图。画布工具栏的「快捷键」也可随时查看这些操作。
 
+### 马赛克图
+
+横向和纵向分组马赛克图支持两级绝对值、手填百分比和自动比例测量。每组可有不同的二级类别和顺序。见[马赛克图标注、GT 规范与示例](docs/mosaic-annotation.md)。
+
 ### 森林图
 
 选择「森林图」后可标注普通、合并效应、分组和多系列森林图。只校准 X 轴，通过三点录入中心和上下限，可补充参考线、明确权重及截断端点。见[森林图标注、GT 规范与四类示例](docs/forest-annotation.md)。

@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {runInPage} from './browser-runner.mjs';
+
+async function run(fixture){
+  const checks=[], $=id=>document.getElementById(id),snapshot=()=>chartStudio.snapshot();
+  const project=()=>snapshot().project,gt=()=>snapshot().lastSpec;
+  const edit=(el,value)=>{
+    if(el.type==='checkbox')el.checked=Boolean(value);else el.value=String(value);
+    el.dispatchEvent(new Event('change',{bubbles:true}));
+  };
+  const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+  const group=(i,key)=>document.querySelector(`[data-mosaic-group="${i}"][data-mosaic-field="${key}"]`);
+  const cell=(i,key)=>$('tableBody').rows[i].querySelector(`[data-key="${key}"]`);
+  const tool=name=>document.querySelector(`[data-tool="${name}"]`).click();
+  const history=action=>document.querySelector(`[data-history-scope="data"][data-history-action="${action}"]`).click();
+  const check=(condition,label)=>{
+    if(!condition)throw Error(label+' '+JSON.stringify({toast:$('toast').textContent,
+      issues:$('issues').textContent,target:$('targetHint').textContent,render:$('renderState').textContent}));
+    checks.push(label);
+  };
+  async function settle(fn){
+    for(let i=0;i<100;i++){
+      if(fn())return;
+      await new Promise(resolve=>setTimeout(resolve,45));
+    }
+    check(false,'preview did not settle');
+  }
+  async function upload(id,data){
+    const input=$(id),dt=new DataTransfer();
+    dt.items.add(new File([JSON.stringify(data)],'mosaic.json',{type:'application/json'}));
+    input.files=dt.files;
+    await input.onchange({target:input});
+  }
+  function pointer(type,x,y){
+    const canvas=$('canvas'),rect=canvas.getBoundingClientRect(),size=snapshot().imageSize;
+    canvas.dispatchEvent(new PointerEvent(type,{bubbles:true,button:0,pointerId:1,
+      clientX:rect.left+x*rect.width/size.width,clientY:rect.top+y*rect.height/size.height}));
+  }
+  function point(x,y){pointer('pointerdown',x,y);pointer('pointerup',x,y);}
+  function groups(names,counts){
+    $('mosaicCategoryCount').value=String(names.length);$('mosaicApplyCategoryCount').click();
+    for(const [i,name] of names.entries()){
+      edit(group(i,'name'),name);
+      edit($('mosaicActiveGroup'),project().categoryObjects[i].key);
+      $('mosaicSeriesCount').value=String(counts[i]);$('mosaicApplySeriesCount').click();
+    }
+    edit($('mosaicActiveGroup'),project().categoryObjects[0].key);
+  }
+  window.confirm=()=>true;
+  await $('demo').onclick();
+  edit($('family'),'mosaic');
+  check([...$('kind').options].map(o=>o.value).join()==='mosaic_h,mosaic_v'&&
+    $('calibrationPanel').hidden&&$('heatmapStructure').hidden,'two mosaic subtypes use their own interface and no numeric axis calibration');
+  groups(['A','B'],[2,3]);
+  edit($('mosaicPrimaryMode'),'auto');edit($('mosaicSecondaryMode'),'auto');
+  edit($('mosaicPrimaryGap'),20);edit($('mosaicSecondaryGap'),20);
+  edit(group(0,'category_value'),'41.25%');
+  edit(group(0,'category_absolute_value'),300);
+  for(const [i,name] of ['Foo','Bar','Bar','Baz','Foo'].entries())edit(cell(i,'series'),name);
+  edit(cell(1,'value'),'60.125%');
+  edit(cell(1,'absolute_value'),0);
+  edit($('mosaicExtras'),true);
+  edit(cell(1,'total_share'),'0.72%');
+  edit(cell(1,'value_label'),'<1% of total');
+  tool('point');point(80,60);point(480,360);
+  check($('targetHint').textContent.includes('从上到下'),'horizontal primary measures height after one pair of corner clicks');
+  point(110,180);
+  check($('targetHint').textContent.includes('A')&&$('targetHint').textContent.includes('从左到右'),
+    'horizontal secondary inherits the full width and starts with the first group');
+  point(240,110);point(200,240);
+  check($('targetHint').textContent.includes('B')&&$('targetHint').textContent.includes('第 2 个分界'),
+    'each group advances according to its own number of rectangles');
+  history('undo');
+  check($('targetHint').textContent.includes('第 1 个分界'),'undo restores the previous shared boundary state');
+  history('redo');point(360,240);
+  await settle(()=>snapshot().renderOk&&gt()?.data.values.length===5);
+  check(same(gt().data.values.map(row=>row.category_value),[.4125,.4125,.6071,.6071,.6071])&&
+    same(gt().data.values.map(row=>row.value),[.3947,.60125,.3056,.3889,.3055])&&
+    project().mosaic.bounds.length===2&&$('issues').textContent.includes('100%'),
+    'gap deductions and independent automatic ratios preserve original manually printed percentages');
+  check(gt().data.values[1].absolute_value===0&&gt().data.values[1].total_share===.0072&&
+    gt().data.values[1].value_label==='<1% of total'&&gt().data.values[0].category_absolute_value===300&&
+    !('absolute_value' in gt().data.values[0]),'optional zero, total share and censored labels remain scientific data');
+  tool('select');pointer('pointerdown',240,110);pointer('pointermove',280,110);pointer('pointerup',280,110);
+  await settle(()=>snapshot().renderOk&&gt()?.data.values[0]?.value===.5);
+  check(gt().data.values[1].value===.60125,'editing one measured boundary does not replace a manually entered neighbour');
+  history('undo');
+  await settle(()=>snapshot().renderOk&&gt()?.data.values[0]?.value===.3947);
+  check(project().mosaic.secondary[project().categoryObjects[0].key].points[0].x===240,'measured boundary drag is undoable');
+  const measured=gt();
+  await upload('projectInput',chartStudio.bundle);
+  await settle(()=>snapshot().renderOk&&same(gt(),measured));
+  check(project().mosaic.modes.primary==='auto'&&project().mosaic.gaps.secondary===20,
+    'workspace restores both measurement choices and evidence');
+
+  edit($('kind'),'mosaic_v');groups(['X','Y'],[1,2]);
+  edit($('mosaicPrimaryMode'),'auto');
+  for(const [i,name] of ['S1','S2','S1'].entries())edit(cell(i,'series'),name);
+  edit(cell(0,'value'),'20');
+  edit(cell(1,'value'),'32.123456789');
+  edit(cell(2,'value'),'42');
+  tool('point');point(80,60);point(480,360);point(360,150);
+  await settle(()=>snapshot().renderOk&&gt()?.encoding.x.field==='category_value');
+  check(same(gt().data.values.map(row=>[row.category_value,row.value]),[[.7,20],[.3,32.123456789],[.3,42]])&&
+    gt().encoding.x.axis.format.includes('p')&&!gt().encoding.y.axis,
+    'vertical primary measures width and preserves exact manually entered secondary amounts');
+  edit($('mosaicPrimaryMode'),'absolute');edit(group(0,'category_value'),300);edit(group(1,'category_value'),200);
+  edit($('mosaicSecondaryMode'),'auto');
+  check($('targetHint').textContent.includes('Y')&&$('targetHint').textContent.includes('从上到下'),
+    'vertical secondary skips a single-cell group and measures height inside the next group');
+  point(400,135);
+  await settle(()=>snapshot().renderOk&&gt()?.data.values[0]?.category_value===300&&gt()?.data.values[1]?.value===.25);
+  check(same(gt().data.values.map(row=>[row.category_value,row.value,row.absolute_value]),[
+    [300,1,20],[200,.25,32.123456789],[200,.75,42]
+  ])&&!gt().encoding.x.axis&&gt().encoding.y.axis.format.includes('p'),
+    'switching to ratios keeps exact absolute labels and reuses the existing whole bounds');
+
+  await upload('specInput',fixture);
+  await settle(()=>snapshot().renderOk&&gt()?.title==='Estimated composition by group');
+  check(project().kind==='mosaic_h'&&$('heatmapStructure').hidden&&
+    same(gt().data.values,fixture.data.values),'compact rect GT reopens as mosaic and keeps all original row ordering');
+  const restored=gt();
+  const downloads=[],create=URL.createObjectURL.bind(URL);
+  URL.createObjectURL=blob=>{downloads.push(blob);return create(blob);};
+  $('reviewed').click();
+  await $('exportGT').onclick();await $('exportTables').onclick();
+  check(same(JSON.parse(await downloads[0].text()),restored),'JSON download uses only the compact two-level structure');
+  check((await downloads[1].text()).includes('category_value')&&(await downloads[1].text()).includes('absolute_value'),
+    'table ZIP includes values from both levels and the optional fields');
+  await $('batchExport').onclick();
+  check((await downloads[2].text()).includes('"status": "exported"'),'batch export compiles the dedicated preview and includes the GT');
+  edit($('family'),'scatter');
+  check($('mosaicSetup').hidden&&$('mosaicMeasure').hidden&&!$('targetProgress').hidden,'leaving mosaic restores shared workbench controls');
+  return checks;
+}
+const fixture=JSON.parse(await readFile(new URL('../examples/mosaic/horizontal.gt.json',import.meta.url),'utf8'));
+const checks=await runInPage(`(${run.toString()})(${JSON.stringify(fixture)})`,process.argv[2]);
+assert.equal(checks.length,18);
+console.log(JSON.stringify(checks,null,2));
