@@ -1,0 +1,93 @@
+{
+  "title": "Effects by group",
+  "data": {
+    "values": [
+      {
+        "category": "Study A1",
+        "value": 0.4,
+        "lower": 0.1,
+        "upper": 0.7,
+        "role": "study",
+        "group": "Group A"
+      },
+      {
+        "category": "Subtotal A",
+        "value": 0.4,
+        "lower": 0.05,
+        "upper": 0.72,
+        "role": "subtotal",
+        "group": "Group A"
+      },
+      {
+        "category": "Study B1",
+        "value": -0.35,
+        "lower": -0.75,
+        "upper": 0.05,
+        "role": "study",
+        "group": "Group B"
+      },
+      {
+        "category": "Overall",
+        "value": 0.13,
+        "lower": -0.11,
+        "upper": 0.37,
+        "role": "overall"
+      }
+    ]
+  },
+  "encoding": {
+    "x": {
+      "field": "value",
+      "type": "quantitative",
+      "title": "Effect size"
+    },
+    "y": {
+      "field": "category",
+      "type": "nominal",
+      "sort": null
+    }
+  },
+  "layer": [
+    {
+      "mark": {
+        "type": "point"
+      }
+    },
+    {
+      "mark": {
+        "type": "errorbar"
+      },
+      "encoding": {
+        "x": {
+          "field": "lower",
+          "type": "quantitative"
+        },
+        "x2": {
+          "field": "upper"
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "rule"
+      },
+      "encoding": {
+        "x": {
+          "datum": 0,
+          "type": "quantitative"
+        }
+      }
+    }
+  ],
+  "usermeta": {
+    "chartType": "forest",
+    "table_export": {
+      "tables": [
+        {
+          "id": "data",
+          "path": "/data/values"
+        }
+      ]
+    }
+  }
+}

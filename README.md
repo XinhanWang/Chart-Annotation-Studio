@@ -22,6 +22,10 @@ Browser-based scientific chart annotation with original-pixel calibration, inter
 
 缩放、平移和临时隐藏只影响当前视图。画布工具栏的「快捷键」也可随时查看这些操作。
 
+### 森林图
+
+选择「森林图」后可标注普通、合并效应、分组和多系列森林图。只校准 X 轴，通过三点录入中心和上下限，可补充参考线、明确权重及截断端点。见[森林图标注、GT 规范与四类示例](docs/forest-annotation.md)。
+
 ### 热力图
 
 选择「热力图」标注离散矩阵、连续二维分箱及两种混合方向。支持粘贴矩阵、共享像素边界及人工色标校准。见 [热力图标注说明](docs/heatmap-annotation.md)。

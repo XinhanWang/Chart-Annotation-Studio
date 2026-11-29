@@ -1,0 +1,110 @@
+{
+  "title": "Adjusted models",
+  "data": {
+    "values": [
+      {
+        "category": "Factor A",
+        "value": 1.5,
+        "lower": 1,
+        "upper": 2.25,
+        "series": "Model A"
+      },
+      {
+        "category": "Factor A",
+        "value": 2,
+        "lower": 1.25,
+        "upper": 3.2,
+        "series": "Model B"
+      },
+      {
+        "category": "Factor B",
+        "value": 0.8,
+        "lower": null,
+        "upper": 1.25,
+        "series": "Model A",
+        "lower_clipped": true
+      },
+      {
+        "category": "Factor C",
+        "value": 2,
+        "lower": 1.4,
+        "upper": 7.8,
+        "series": "Model B",
+        "upper_clipped": true
+      }
+    ]
+  },
+  "encoding": {
+    "x": {
+      "field": "value",
+      "type": "quantitative",
+      "title": "Odds ratio",
+      "scale": {
+        "type": "log",
+        "reverse": true,
+        "domain": [
+          0.5,
+          5
+        ]
+      }
+    },
+    "y": {
+      "field": "category",
+      "type": "nominal",
+      "sort": null
+    },
+    "color": {
+      "field": "series",
+      "type": "nominal",
+      "sort": null
+    },
+    "yOffset": {
+      "field": "series",
+      "type": "nominal",
+      "sort": null
+    }
+  },
+  "layer": [
+    {
+      "mark": {
+        "type": "point"
+      }
+    },
+    {
+      "mark": {
+        "type": "errorbar"
+      },
+      "encoding": {
+        "x": {
+          "field": "lower",
+          "type": "quantitative"
+        },
+        "x2": {
+          "field": "upper"
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "rule"
+      },
+      "encoding": {
+        "x": {
+          "datum": 1,
+          "type": "quantitative"
+        }
+      }
+    }
+  ],
+  "usermeta": {
+    "chartType": "forest",
+    "table_export": {
+      "tables": [
+        {
+          "id": "data",
+          "path": "/data/values"
+        }
+      ]
+    }
+  }
+}

@@ -227,7 +227,7 @@ async function run(){
     const source=await sourceImage(page,examples.discrete,{override:{0:[20,235,55]}});
     await load('#imageInput',source.buffer,'manual.png');
     assert.deepEqual(await page.locator('#family option').allTextContents(),
-      ['柱线复合图','柱状图','折线图','散点图','热力图','直方图','面积图','饼图','雷达图','箱线图']);
+      ['柱线复合图','柱状图','折线图','散点图','热力图','直方图','面积图','饼图','雷达图','箱线图','森林图']);
     await page.selectOption('#kind','heatmap_cc');
     assert.equal(await page.locator('#kind option').count(),4);
     await page.selectOption('#kind','heatmap_dd');

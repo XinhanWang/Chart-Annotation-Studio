@@ -1,0 +1,100 @@
+{
+  "title": "Meta-analysis",
+  "data": {
+    "values": [
+      {
+        "category": "Study A",
+        "value": 0.35,
+        "lower": -0.1,
+        "upper": 0.8,
+        "role": "study",
+        "weight": 0.25
+      },
+      {
+        "category": "Study B",
+        "value": 0.15,
+        "lower": -0.25,
+        "upper": 0.55,
+        "role": "study",
+        "weight": 0.75
+      },
+      {
+        "category": "Overall",
+        "value": 0.24,
+        "lower": -0.05,
+        "upper": 0.53,
+        "role": "overall"
+      }
+    ]
+  },
+  "encoding": {
+    "x": {
+      "field": "value",
+      "type": "quantitative",
+      "title": "Effect size"
+    },
+    "y": {
+      "field": "category",
+      "type": "nominal",
+      "sort": null
+    },
+    "size": {
+      "field": "weight",
+      "type": "quantitative"
+    }
+  },
+  "layer": [
+    {
+      "mark": {
+        "type": "point"
+      }
+    },
+    {
+      "mark": {
+        "type": "errorbar"
+      },
+      "encoding": {
+        "x": {
+          "field": "lower",
+          "type": "quantitative"
+        },
+        "x2": {
+          "field": "upper"
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "rule"
+      },
+      "encoding": {
+        "x": {
+          "datum": 0,
+          "type": "quantitative"
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "rule"
+      },
+      "encoding": {
+        "x": {
+          "datum": 0.5,
+          "type": "quantitative"
+        }
+      }
+    }
+  ],
+  "usermeta": {
+    "chartType": "forest",
+    "table_export": {
+      "tables": [
+        {
+          "id": "data",
+          "path": "/data/values"
+        }
+      ]
+    }
+  }
+}
