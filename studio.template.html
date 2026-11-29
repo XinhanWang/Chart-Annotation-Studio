@@ -296,6 +296,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 </div>
 </section>
 <section id="mosaicMeasure" hidden>
+<div id="mosaicCalibration" hidden>
+<fieldset data-mosaic-calibration="primary"><legend></legend><div class="assist-controls">
+<button type="button" data-mosaic-cal-point="0">取点 1</button><label>对应数值 1<input data-mosaic-cal-value="0" type="number" step="any"></label>
+<button type="button" data-mosaic-cal-point="1">取点 2</button><label>对应数值 2<input data-mosaic-cal-value="1" type="number" step="any"></label>
+<span data-mosaic-cal-status role="status"></span></div></fieldset>
+<fieldset data-mosaic-calibration="secondary"><legend></legend><div class="assist-controls">
+<button type="button" data-mosaic-cal-point="0">取点 1</button><label>对应数值 1<input data-mosaic-cal-value="0" type="number" step="any"></label>
+<button type="button" data-mosaic-cal-point="1">取点 2</button><label>对应数值 2<input data-mosaic-cal-value="1" type="number" step="any"></label>
+<span data-mosaic-cal-status role="status"></span></div></fieldset>
+</div>
 <div class="assist-controls">
 <label>当前分组<select id="mosaicActiveGroup"></select></label>
 <label>当前组矩形数<input id="mosaicSeriesCount" type="number" min="1" max="10000" step="1"></label>

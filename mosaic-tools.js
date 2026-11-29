@@ -1,14 +1,26 @@
-const mosaicModeNames=[['absolute','手动绝对值'],['percent','手动百分比'],['auto','自动测量百分比']];
+const mosaicModeNames=[['absolute','手动绝对值'],['percent','手动百分比'],['auto','自动测量百分比'],
+  ['autoAbsolute','自动测量绝对值'],['dualPercent','双数值 · 百分比为主'],['dualAbsolute','双数值 · 绝对值为主']];
 function mosaicTask(p){
+  const {modes,calibration,calibrationTarget}=p.mosaic;
+  if(calibrationTarget&&mosaicAutoAbsolute(modes[calibrationTarget.level]))
+    return {...calibrationTarget,calibration:true};
+  const groups=mosaicDataGroups(p);
+  for(const [level,entries] of [['primary',p.categoryObjects],['secondary',groups.flatMap(group=>group.rows)]]){
+    if(!mosaicAutoAbsolute(modes[level])||!entries.some(entry=>!entry.manual)||mosaicCalibration(p,level))continue;
+    const index=calibration[level].points.findIndex(pt=>!pt);
+    return {level,index,calibration:true,waiting:index<0};
+  }
   function pending(level,entries,category){
-    return p.mosaic.modes[level]==='auto'&&entries.length>1&&entries.some(entry=>!entry.manual)&&
-      mosaicValidBoundarySet(p,level,category,entries)?.points.length!==entries.length-1;
+    const mode=modes[level];
+    if(!mosaicAutomatic(mode)||!entries.some(entry=>!entry.manual))return false;
+    if(entries.length===1)return mosaicAutoAbsolute(mode)&&!mosaicExtent(p,level);
+    return mosaicValidBoundarySet(p,level,category,entries)?.points.length!==entries.length-1;
   }
   let target;
   if(pending('primary',p.categoryObjects))target={level:'primary',entries:p.categoryObjects};
   else{
-    const groups=mosaicDataGroups(p).filter(({group,rows})=>pending('secondary',rows,group.key));
-    const next=groups.find(({group})=>group.key===p.assist?.category)??groups[0];
+    const remaining=groups.filter(({group,rows})=>pending('secondary',rows,group.key));
+    const next=remaining.find(({group})=>group.key===p.assist?.category)??remaining[0];
     if(next)target={level:'secondary',category:next.group.key,entries:next.rows};
   }
   if(!target)return null;
@@ -16,7 +28,11 @@ function mosaicTask(p){
   return {...target,index:mosaicValidBoundarySet(p,target.level,target.category,target.entries)?.points.length??0};
 }
 function mosaicTargetLabel(task){
-  if(!task)return '数据可手工录入，也可选择自动测量百分比';
+  if(!task)return '可手工录入或自动测量';
+  if(task.calibration){
+    const label=MOSAIC_LEVELS[task.level].label;
+    return task.waiting?label+' · 填写两个不同的校准数值':label+' · 取第 '+(task.index+1)+' 个校准点';
+  }
   if(task.bounds)return task.index?'取整体右下角':'取整体左上角';
   const group=task.level==='secondary'?p.categoryObjects.find(obj=>obj.key===task.category):null;
   const title=group?group.name||'第 '+(p.categoryObjects.indexOf(group)+1)+' 组':'一级类别';
@@ -59,34 +75,61 @@ function syncMosaicAssist(){
   $('mosaicResetBounds').disabled=!p.mosaic.bounds.length;
   $('mosaicResetPrimary').disabled=!p.mosaic.primary;
   $('mosaicResetSecondary').disabled=!p.mosaic.secondary[a.category];
+  syncMosaicCalibration();
 }
+function syncMosaicCalibration(){
+  const panel=$('mosaicCalibration');
+  panel.hidden=!Object.values(p.mosaic.modes).some(mosaicAutoAbsolute);
+  for(const level of Object.keys(MOSAIC_LEVELS)){
+    const section=panel.querySelector(`[data-mosaic-calibration="${level}"]`);
+    section.hidden=!mosaicAutoAbsolute(p.mosaic.modes[level]);
+    if(section.hidden)continue;
+    const {points,values}=p.mosaic.calibration[level],axis=mosaicAxis(p,level);
+    section.querySelector('legend').textContent=MOSAIC_LEVELS[level].label+'绝对值校准 · '+axis.toUpperCase()+' 方向';
+    section.querySelector('[data-mosaic-cal-status]').textContent=mosaicCalibration(p,level)?'已校准':'待校准';
+    for(const button of section.querySelectorAll('[data-mosaic-cal-point]')){
+      const i=Number(button.dataset.mosaicCalPoint);
+      button.disabled=!image;
+      button.textContent='取点 '+(i+1)+(points[i]?' · '+points[i][axis].toFixed(1)+' px':'');
+    }
+    for(const input of section.querySelectorAll('[data-mosaic-cal-value]'))
+      if(document.activeElement!==input)input.value=values[input.dataset.mosaicCalValue]??'';
+  }
+}
+const mosaicPercentExtra=field=>['total_share','category_share','share'].includes(field);
+const mosaicInputValue=(entry,field)=>mosaicPercentExtra(field)&&finite(entry[field])?shiftDecimal(entry[field],2):entry[field];
 function renderMosaicTable(){
   const groups=mosaicDataGroups(p,{includeMissing:true});
-  const primaryPercent=p.mosaic.modes.primary!=='absolute',secondaryPercent=p.mosaic.modes.secondary!=='absolute';
+  const primaryPercent=mosaicPercent(p.mosaic.modes.primary),secondaryPercent=mosaicPercent(p.mosaic.modes.secondary);
+  const primaryCompanion=mosaicCompanion(p,'primary'),secondaryCompanion=mosaicCompanion(p,'secondary');
+  const primaryLabel=primaryPercent?'一级绝对值':'一级占比 (%)';
+  const secondaryLabel=secondaryPercent?'二级绝对值':'组内占比 (%)';
+  const showTotalShare=secondaryPercent||mosaicDual(p.mosaic.modes.secondary);
   const extras=p.mosaic.showExtras;
   const levelLabel=(text,pct)=>text+(pct?' (%)':'');
   const groupCell=(group,i,field,title)=>{
     const text=field==='name';
     return `<td><input aria-label="第 ${i+1} 组 ${title}" data-mosaic-group="${i}" data-mosaic-field="${field}"
-      value="${esc(group[field])}"${text?'':' inputmode="decimal"'}></td>`;
+      value="${esc(mosaicInputValue(group,field))}"${text?'':' inputmode="decimal"'}></td>`;
   };
   $('mosaicGroupHead').innerHTML='<tr><th>顺序</th><th>一级类别</th><th>'+levelLabel('一级数值',primaryPercent)+'</th>'+
-    (primaryPercent?'<th>一级绝对值</th>':'')+'<th>矩形数</th></tr>';
+    (primaryCompanion?'<th>'+primaryLabel+'</th>':'')+'<th>矩形数</th></tr>';
   $('mosaicGroups').innerHTML=groups.map(({group,rows},i)=>
     `<tr><td>${mosaicMoveButtons('group',i,i,groups.length)} ${i+1}</td>
       ${groupCell(group,i,'name','一级类别')}${groupCell(group,i,'category_value','一级数值')}
-      ${primaryPercent?groupCell(group,i,'category_absolute_value','一级绝对值'):''}
+      ${primaryCompanion?groupCell(group,i,primaryCompanion,primaryLabel):''}
       <td>${rows.filter(row=>!row.missing).length}</td></tr>`).join('');
   const columns=[['series','二级类别'],['value',levelLabel('二级数值',secondaryPercent)],
-    ...(secondaryPercent?[['absolute_value','二级绝对值']]:[]),
-    ...(extras?[['total_share','整体占比 (%)'],['value_label','原始标签']]:[])];
+    ...(secondaryCompanion?[[secondaryCompanion,secondaryLabel]]:[]),
+    ...(extras&&showTotalShare?[['total_share','整体占比 (%)']]:[]),
+    ...(extras?[['value_label','原始标签']]:[])];
   $('tableHead').innerHTML='<tr><th>顺序</th><th>一级类别</th>'+columns.map(([,label])=>'<th>'+label+'</th>').join('')+'<th>缺失</th></tr>';
   const indexes=new Map(p.rows.map((row,i)=>[row,i]));
   $('tableBody').innerHTML=groups.flatMap(({group,rows},groupIndex)=>rows.map((row,j)=>{
     const i=indexes.get(row);
     const cells=columns.map(([field,label])=>{
       const disabled=row.missing&&field!=='series';
-      const value=disabled?'':field==='total_share'&&finite(row[field])?shiftDecimal(row[field],2):row[field];
+      const value=disabled?'':mosaicInputValue(row,field);
       const text=['series','value_label'].includes(field);
       return `<td><input aria-label="第 ${groupIndex+1} 组第 ${j+1} 个矩形 ${label}" data-i="${i}" data-key="${field}"
         value="${esc(value)}"${text?'':' inputmode="decimal"'}${disabled?' disabled':''}></td>`;
@@ -114,16 +157,17 @@ function mosaicNumber(raw,percentage=false){
 }
 function editMosaicValue(item,field,input,level){
   if(field==='missing'){setMosaicMissing(item,input.checked);return;}
-  const {field:core}=MOSAIC_LEVELS[level];
+  const {field:core,absolute,share}=MOSAIC_LEVELS[level];
   const raw=input.value.trim();
   if(['name','series','value_label'].includes(field)){
     if(field==='value_label'&&!raw)delete item[field];
     else item[field]=raw;
     return;
   }
-  const percentage=field==='total_share'||field===core&&p.mosaic.modes[level]!=='absolute';
+  const extraPercentage=mosaicPercentExtra(field);
+  const percentage=extraPercentage||field===core&&mosaicPercent(p.mosaic.modes[level]);
   const n=mosaicNumber(raw,percentage);
-  if(field==='total_share'&&n!==null&&n>100)throw Error('整体占比须在 0 到 100% 之间');
+  if(extraPercentage&&n!==null&&n>100)throw Error('附加百分比须在 0 到 100% 之间');
   if(field===core){
     item[field]=n;
     item.manual=n!==null;
@@ -131,31 +175,43 @@ function editMosaicValue(item,field,input,level){
     else clearMeasuredField(item,field);
     recalculateMosaic(p);
   }else if(n===null)delete item[field];
-  else item[field]=field==='total_share'?shiftDecimal(n,-2):n;
-  if(field==='category_absolute_value')for(const row of mosaicRows(p,item.key))delete row._omitMosaicCategoryAbsolute;
+  else item[field]=extraPercentage?shiftDecimal(n,-2):n;
+  if(field===absolute)item._mosaicAbsoluteManual=n!==null;
+  if(field===share)item._mosaicPercent={value:n,manual:n!==null};
+  if(level==='primary'&&field!==core)for(const row of mosaicRows(p,item.key))delete row[mosaicOmitField(field)];
 }
 function setMosaicMode(level,mode){
-  const old=p.mosaic.modes[level],{field,absolute}=MOSAIC_LEVELS[level];
-  if((old==='absolute')!==(mode==='absolute')){
+  const old=p.mosaic.modes[level],{field,absolute,share}=MOSAIC_LEVELS[level];
+  if(mosaicPercent(old)!==mosaicPercent(mode)){
     const items=level==='primary'?p.categoryObjects:p.rows;
+    const byGroup=level==='primary'?new Map(mosaicDataGroups(p,{includeMissing:true}).map(({group,rows})=>[group.key,rows])):null;
     for(const item of items){
-      if(old==='absolute'){
-        if(finite(item[field]))item[absolute]=item[field];
-        item[field]=item._mosaicPercent?.value??null;
-        item.manual=!!item._mosaicPercent?.manual;
-        delete item._mosaicPercent;
-      }else{
+      const rows=byGroup?byGroup.get(item.key):[item];
+      const saved=rows.map(row=>row._exactFractions?.[field]).find(record=>record?.displayed===item[field]);
+      for(const row of rows){
+        clearMeasuredField(row,field);
+        if(byGroup)for(const companion of [absolute,share])delete row[mosaicOmitField(companion)];
+      }
+      if(mosaicPercent(old)){
         item._mosaicPercent={value:item[field],manual:!!item.manual};
+        if(finite(item[field]))item[share]=saved?.original??shiftDecimal(item[field],-2);else delete item[share];
         item[field]=item[absolute]??null;
-        item.manual=finite(item[field]);
+        item.manual=item._mosaicAbsoluteManual??finite(item[field]);
         delete item[absolute];
+      }else{
+        const fraction=item[share];
+        if(finite(item[field]))item[absolute]=item[field];else delete item[absolute];
+        item._mosaicAbsoluteManual=!!item.manual;
+        item[field]=item._mosaicPercent?.value??(finite(fraction)?shiftDecimal(fraction,2):null);
+        item.manual=item._mosaicPercent?.manual??finite(item[field]);
+        if(finite(fraction)&&item[field]===shiftDecimal(fraction,2)&&shiftDecimal(item[field],-2)!==fraction)
+          for(const row of rows)(row._exactFractions??={})[field]={original:fraction,displayed:item[field]};
+        delete item._mosaicPercent;
+        delete item[share];
       }
     }
-    for(const row of p.rows){
-      clearMeasuredField(row,field);
-      if(level==='primary')delete row._omitMosaicCategoryAbsolute;
-    }
   }
+  if(p.mosaic.calibrationTarget?.level===level&&!mosaicAutoAbsolute(mode))delete p.mosaic.calibrationTarget;
   p.mosaic.modes[level]=mode;
   recalculateMosaic(p);
 }
@@ -304,9 +360,13 @@ function moveMosaicItem(button){
 function recordMosaicPoint(raw){
   const task=mosaicTask(p);
   if(!task){toast('请选择自动测量百分比，或重取边界');return;}
+  if(task.waiting){toast('请填写两个不同的校准数值');return;}
   const pt=bounded(raw);
   change(()=>{
-    if(task.bounds)p.mosaic.bounds.push(pt);
+    if(task.calibration){
+      setMosaicCalibrationPoint(task.level,task.index,pt);
+      delete p.mosaic.calibrationTarget;
+    }else if(task.bounds)p.mosaic.bounds.push(pt);
     else{
       const {level,category,entries}=task;
       const entry=mosaicValidBoundarySet(p,level,category,entries)??{keys:mosaicEntryKeys(entries,level),points:[]};
@@ -332,6 +392,10 @@ function mosaicMarkers(){
   function add(level,entry,category){
     for(const [index,pt] of (entry?.points??[]).entries())markers.push({pt,index,level,category});
   }
+  for(const level of Object.keys(MOSAIC_LEVELS))if(mosaicAutoAbsolute(p.mosaic.modes[level]))
+    p.mosaic.calibration[level].points.forEach((pt,index)=>{
+      if(pt)markers.push({pt,index,level:'calibration',category:level});
+    });
   add('primary',p.mosaic.primary);
   for(const [category,entry] of Object.entries(p.mosaic.secondary))add('secondary',entry,category);
   return markers;
@@ -349,6 +413,10 @@ function drawMosaic(mark){
     [first[primaryAxis],...p.mosaic.primary.points.map(pt=>pt[primaryAxis]),last[primaryAxis]]:null;
   for(const marker of mosaicMarkers()){
     const {pt,index,level,category}=marker;
+    if(level==='calibration'){
+      mark(pt,'#007bea',(category==='primary'?'一级':'二级')+'校准 '+(index+1),matches(marker));
+      continue;
+    }
     const color=level==='secondary'?'#e8590c':'#008b7e';
     if(first&&last&&level!=='bounds'){
       const axis=mosaicAxis(p,level);
@@ -380,17 +448,21 @@ function mosaicPointer(event,raw){
   draw();
 }
 function editMosaicPoint(ref,pt){
-  const points=ref.level==='bounds'?p.mosaic.bounds:mosaicBoundarySet(p,ref.level,ref.category)?.points;
+  const calibration=ref.level==='calibration';
+  const points=ref.level==='bounds'?p.mosaic.bounds:calibration?p.mosaic.calibration[ref.category].points:
+    mosaicBoundarySet(p,ref.level,ref.category)?.points;
   const old=points?.[ref.index];
   if(!old)return false;
   if(ref.level!=='bounds'){
-    const axis=mosaicAxis(p,ref.level);
+    const axis=mosaicAxis(p,calibration?ref.category:ref.level);
     pt={...old,[axis]:pt[axis]};
   }
   if(old.x===pt.x&&old.y===pt.y)return false;
-  points[ref.index]=pt;
-  try{recalculateMosaic(p);}
-  catch(error){points[ref.index]=old;throw error;}
+  try{
+    if(calibration)setMosaicCalibrationPoint(ref.category,ref.index,pt);
+    else points[ref.index]=pt;
+    recalculateMosaic(p);
+  }catch(error){points[ref.index]=old;throw error;}
   return true;
 }
 function nudgeMosaicPoint(key,step){
@@ -402,7 +474,30 @@ function nudgeMosaicPoint(key,step){
   change(()=>editMosaicPoint(ref,bounded({x:marker.pt.x+dx*step,y:marker.pt.y+dy*step})));
   return true;
 }
+function setMosaicCalibrationPoint(level,index,pt){
+  const {points}=p.mosaic.calibration[level],axis=mosaicAxis(p,level);
+  if(points[1-index]?.[axis]===pt[axis])throw Error('两个校准点在当前测量方向上的像素位置须不同');
+  points[index]=pt;
+}
 function bindMosaicTools(){
+  $('mosaicCalibration').onclick=e=>{
+    const button=e.target.closest('[data-mosaic-cal-point]');
+    if(!button)return;
+    const level=button.closest('[data-mosaic-calibration]').dataset.mosaicCalibration;
+    p.mosaic.calibrationTarget={level,index:Number(button.dataset.mosaicCalPoint)};
+    setTool('point');
+  };
+  $('mosaicCalibration').onchange=e=>{
+    const input=e.target,index=input.dataset.mosaicCalValue;
+    if(index===undefined)return;
+    const level=input.closest('[data-mosaic-calibration]').dataset.mosaicCalibration;
+    if(!change(()=>{
+      const raw=input.value.trim(),value=raw===''?null:Number(raw);
+      if(value!==null&&!finite(value))throw Error('请输入有限的绝对校准数值');
+      p.mosaic.calibration[level].values[index]=value;
+      recalculateMosaic(p);
+    }))input.value=p.mosaic.calibration[level].values[index]??'';
+  };
   $('mosaicApplyPrimaryNames').onclick=()=>applyMosaicNames('primary');
   $('mosaicApplySecondaryNames').onclick=()=>applyMosaicNames('secondary');
   $('mosaicApplyCategoryCount').onclick=resizeMosaicGroups;

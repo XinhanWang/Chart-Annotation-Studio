@@ -1,14 +1,42 @@
 const MOSAIC_LEVELS={
-  primary:{field:'category_value',absolute:'category_absolute_value',label:'一级类别'},
-  secondary:{field:'value',absolute:'absolute_value',label:'组内矩形'}
+  primary:{field:'category_value',absolute:'category_absolute_value',share:'category_share',label:'一级类别'},
+  secondary:{field:'value',absolute:'absolute_value',share:'share',label:'组内矩形'}
 };
-const MOSAIC_MODES=['absolute','percent','auto'];
+const MOSAIC_MODES=['absolute','percent','auto','autoAbsolute','dualPercent','dualAbsolute'];
+const mosaicPercent=mode=>['percent','auto','dualPercent'].includes(mode);
+const mosaicDual=mode=>mode==='dualPercent'||mode==='dualAbsolute';
+const mosaicAutomatic=mode=>mode!=='absolute'&&mode!=='percent';
+const mosaicAutoAbsolute=mode=>mosaicAutomatic(mode)&&!mosaicPercent(mode);
+const mosaicCompanion=(p,level)=>mosaicDual(p.mosaic.modes[level])?
+  MOSAIC_LEVELS[level][mosaicPercent(p.mosaic.modes[level])?'absolute':'share']:null;
+const newMosaicCalibration=()=>({primary:{points:[null,null],values:[null,null]},secondary:{points:[null,null],values:[null,null]}});
+function migrateMosaicCalibration(p){
+  if(!p.mosaic||p.mosaic.calibration!==undefined)return;
+  const m=p.mosaic;
+  m.calibration=newMosaicCalibration();
+  if(m.modes?.primary&&mosaicPercent(m.modes.primary)&&p.categoryObjects?.some(group=>finite(group.category_absolute_value)))
+    m.modes.primary='dualPercent';
+  if(m.modes?.secondary&&mosaicPercent(m.modes.secondary)&&p.rows.some(row=>finite(row.absolute_value)))
+    m.modes.secondary='dualPercent';
+  else if(m.modes?.secondary==='absolute'&&p.rows.some(row=>finite(row.total_share)))m.modes.secondary='dualAbsolute';
+}
+function mosaicCalibration(p,level){
+  const record=p.mosaic.calibration?.[level],axis=mosaicAxis(p,level);
+  const [p1,p2]=record?.points.map(pt=>pt?.[axis])??[];
+  const [v1,v2]=record?.values??[];
+  const cal={p1,p2,v1,v2,type:'linear'};
+  try{
+    axisTransform(cal);
+    const unitsPerPixel=Math.abs(decimalDifference(v2,v1)/decimalDifference(p2,p1));
+    return finite(unitsPerPixel)&&unitsPerPixel>0?{unitsPerPixel}:null;
+  }catch{return null;}
+}
 const mosaicAxis=(p,level)=>(p.kind==='mosaic_h')===(level==='primary')?'y':'x';
 function mosaicProject(kind,axes){
   return {kind,title:'',xTitle:'',yTitle:'',xType:'quantitative',axes,legend:true,series:[],
     categories:[],categoryObjects:[],rows:[],mosaic:{
       modes:{primary:'absolute',secondary:'absolute'},gaps:{primary:0,secondary:0},
-      bounds:[],primary:null,secondary:{},showExtras:false
+      bounds:[],primary:null,secondary:{},showExtras:false,calibration:newMosaicCalibration()
     }};
 }
 const mosaicRows=(p,key)=>p.rows.filter(row=>row._categoryKey===key);
@@ -45,8 +73,13 @@ function checkMosaicProject(p){
     if(!entry||!Array.isArray(entry.keys)||!Array.isArray(entry.points)||!entry.points.every(point)||
       entry.keys.some(key=>typeof key!=='string')||entry.points.length>=entry.keys.length)fail();
   }
-  for(const level of Object.keys(MOSAIC_LEVELS))
-    if(!MOSAIC_MODES.includes(m.modes[level])||!finite(m.gaps[level])||m.gaps[level]<0)fail();
+  for(const level of Object.keys(MOSAIC_LEVELS)){
+    const cal=m.calibration?.[level];
+    if(!MOSAIC_MODES.includes(m.modes[level])||!finite(m.gaps[level])||m.gaps[level]<0||
+      !Array.isArray(cal?.points)||cal.points.length!==2||!cal.points.every(pt=>pt===null||point(pt))||
+      !Array.isArray(cal.values)||cal.values.length!==2||!cal.values.every(value=>value===null||finite(value)))fail();
+  }
+  if(m.calibrationTarget&&(!Object.hasOwn(MOSAIC_LEVELS,m.calibrationTarget.level)||![0,1].includes(m.calibrationTarget.index)))fail();
 }
 function validateMosaic(p,issue){
   try{checkMosaicProject(p);checkMosaicBoundaries(p);}
@@ -56,16 +89,16 @@ function validateMosaic(p,issue){
   const names=new Set(),groups=mosaicDataGroups(p);
   let primaryTotal=0;
   function checkValue(entry,level,label){
-    const {field,absolute}=MOSAIC_LEVELS[level],percentage=p.mosaic.modes[level]!=='absolute';
+    const {field,share}=MOSAIC_LEVELS[level],companion=mosaicCompanion(p,level);
     if(!valid(entry[field]))fail(label+'需要有限的非负数值');
-    if(Object.hasOwn(entry,absolute)&&(!percentage||!valid(entry[absolute])))
-      fail(label+'的附加绝对值必须为有限的非负数，且主值使用百分比');
+    if(companion&&Object.hasOwn(entry,companion)&&(!valid(entry[companion])||companion===share&&entry[companion]>1))
+      fail(label+'的附加数值超出有效范围');
   }
   function checkTotal(values,level,label,required=true){
     if(!values.every(valid))return;
     const sum=values.reduce((a,b)=>a+b,0);
     if(!finite(sum)||required&&sum<=0)fail(label+'的合计需要大于零且在有效范围内');
-    else if(sum>0&&p.mosaic.modes[level]!=='absolute'&&Math.abs(sum-100)>1e-8)
+    else if(sum>0&&mosaicPercent(p.mosaic.modes[level])&&Math.abs(sum-100)>1e-8)
       issue('warning',label+'的百分比合计偏离 100%。预览会按比例调整，GT 保留录入值。');
   }
   for(const [i,{group,rows}] of groups.entries()){
@@ -95,13 +128,14 @@ function makeMosaicSpec(p,observation){
     return [ch,{field:MOSAIC_LEVELS[level].field,type:'quantitative',
       ...(present(title)?{title:copy(title)}:{})}];
   };
+  const primary=mosaicCompanion(p,'primary'),secondary=mosaicCompanion(p,'secondary');
+  const keepTotalShare=mosaicPercent(p.mosaic.modes.secondary)||mosaicDual(p.mosaic.modes.secondary);
   const values=mosaicDataGroups(p).flatMap(({group,rows})=>rows.map(row=>observation({
     category:group.name,category_value:group.category_value,
-    ...(finite(group.category_absolute_value)&&!row._omitMosaicCategoryAbsolute?
-      {category_absolute_value:group.category_absolute_value}:{}),
+    ...(primary&&finite(group[primary])&&!row[mosaicOmitField(primary)]?{[primary]:group[primary]}:{}),
     series:row.series,value:row.value,
-    ...(finite(row.absolute_value)?{absolute_value:row.absolute_value}:{}),
-    ...(finite(row.total_share)?{total_share:row.total_share}:{}),
+    ...(secondary&&finite(row[secondary])?{[secondary]:row[secondary]}:{}),
+    ...(keepTotalShare&&finite(row.total_share)?{total_share:row.total_share}:{}),
     ...(present(row.value_label)?{value_label:row.value_label}:{})
   },row)));
   return {
@@ -110,10 +144,11 @@ function makeMosaicSpec(p,observation){
     usermeta:{chartType:'mosaic'}
   };
 }
+const mosaicOmitField=field=>field==='category_share'?'_omitMosaicCategoryShare':'_omitMosaicCategoryAbsolute';
 function checkMosaicSpec(spec){
   const enc=spec.encoding,rows=spec.data?.values;
   const fail=message=>{throw Error('马赛克图 · '+message);};
-  const fields=new Set(['category','category_value','category_absolute_value','series','value','absolute_value','total_share','value_label']);
+  const fields=new Set(['category','category_value','category_absolute_value','category_share','series','value','absolute_value','share','total_share','value_label']);
   const axes=[enc?.x,enc?.y],positions=axes.map(def=>def?.field);
   if(markType(spec.mark)!=='rect'||typeof spec.mark==='object'&&Object.keys(spec.mark).length!==1||
     ['transform','layer','concat','vconcat','hconcat','facet','repeat'].some(key=>key in spec)||
@@ -129,6 +164,11 @@ function checkMosaicSpec(spec){
   if(!Array.isArray(rows)||!rows.length||rows.some(row=>!row||Array.isArray(row)||
     typeof row.category!=='string'||typeof row.series!=='string'||Object.keys(row).some(k=>!fields.has(k))))
     fail('需要包含两级类别及数值的非空观测表');
+  for(const {field,absolute,share} of Object.values(MOSAIC_LEVELS)){
+    const percentage=isPercentFormat(axes.find(def=>def.field===field).axis);
+    if(rows.some(row=>Object.hasOwn(row,percentage?share:absolute)))
+      fail('附加数值字段须与主值采用不同的数值口径');
+  }
   const values=new Map();
   for(const row of rows){
     if(values.has(row.category)&&values.get(row.category)!==row.category_value)
@@ -140,22 +180,32 @@ function importMosaicSpec(spec,flags){
   const p=defaultProject(spec.encoding.x.field==='value'?'mosaic_h':'mosaic_v');
   p.title=spec.title??'';
   for(const axis of ['x','y'])p[axis+'Title']=spec.encoding[axis].title??'';
-  for(const level of Object.keys(MOSAIC_LEVELS))p.mosaic.modes[level]=flags[mosaicAxis(p,level)]?'percent':'absolute';
+  for(const [level,{absolute,share}] of Object.entries(MOSAIC_LEVELS)){
+    const percentage=flags[mosaicAxis(p,level)],extra=percentage?absolute:share;
+    const dual=spec.data.values.some(row=>Object.hasOwn(row,extra)||
+      !percentage&&level==='secondary'&&Object.hasOwn(row,'total_share'));
+    p.mosaic.modes[level]=percentage?(dual?'dualPercent':'percent'):(dual?'dualAbsolute':'absolute');
+  }
   const categories=new Map();
   for(const input of spec.data.values){
-    const {category,category_value,category_absolute_value,series,value,...extras}=input;
+    const {category,category_value,category_absolute_value,category_share,series,value,...extras}=input;
     let group=categories.get(category);
     if(!group){
       group={key:newKey('category'),name:category,category_value,manual:true};
       categories.set(category,group);p.categoryObjects.push(group);
     }
-    if(p.categoryObjects.at(-1)!==group||group.category_value!==category_value||
-      Object.hasOwn(input,'category_absolute_value')&&Object.hasOwn(group,'category_absolute_value')&&
-      group.category_absolute_value!==category_absolute_value)
+    if(p.categoryObjects.at(-1)!==group||group.category_value!==category_value)
       throw Error('同一一级类别的记录须相邻，且共享一致的一级数值');
-    if(Object.hasOwn(input,'category_absolute_value'))group.category_absolute_value=category_absolute_value;
-    p.rows.push({_categoryKey:group.key,_mosaicKey:newKey('rectangle'),series,value,manual:true,...extras,
-      ...(!Object.hasOwn(input,'category_absolute_value')?{_omitMosaicCategoryAbsolute:true}:{})});
+    const row={_categoryKey:group.key,_mosaicKey:newKey('rectangle'),series,value,manual:true,...extras};
+    for(const field of ['category_absolute_value','category_share']){
+      if(!Object.hasOwn(input,field))row[mosaicOmitField(field)]=true;
+      else{
+        if(Object.hasOwn(group,field)&&group[field]!==input[field])
+          throw Error('同一一级类别的附加数值必须一致');
+        group[field]=input[field];
+      }
+    }
+    p.rows.push(row);
   }
   p.categories=p.categoryObjects.map(group=>group.name);
   p.mosaic.showExtras=p.rows.some(row=>Object.hasOwn(row,'total_share')||Object.hasOwn(row,'value_label'));
@@ -194,7 +244,9 @@ function mosaicPreview(gt){
   };
   const extras=[
     ['category_absolute_value','一级绝对值','quantitative'],
+    ['category_share','一级占比','quantitative'],
     ['absolute_value','二级绝对值','quantitative'],
+    ['share','组内占比','quantitative'],
     ['total_share','整体占比','quantitative'],
     ['value_label','原始标签','nominal']
   ].filter(([field])=>rows.some(row=>Object.hasOwn(row,field)));
@@ -213,7 +265,7 @@ function mosaicPreview(gt){
         guide('category_value',horizontal?'y':'x','一级数值'),
         {field:'series',type:'nominal',title:'二级类别'},
         guide('value',horizontal?'x':'y','二级数值'),
-        ...extras.map(([field,title,type])=>({field,title,type,...(field==='total_share'?{format:DEFAULT_PERCENT_FORMAT}:{})}))]},
+        ...extras.map(([field,title,type])=>({field,title,type,...(['category_share','share','total_share'].includes(field)?{format:DEFAULT_PERCENT_FORMAT}:{})}))]},
     config:{view:{stroke:null}}};
 }
 
@@ -254,22 +306,29 @@ function checkMosaicBoundaries(p){
 }
 function recalculateMosaic(p){
   checkMosaicBoundaries(p);
+  const updates=[];
   function apply(level,entries,category){
-    if(p.mosaic.modes[level]!=='auto'||!entries.length)return;
+    const mode=p.mosaic.modes[level];
+    if(!mosaicAutomatic(mode)||!entries.length||entries.every(item=>item.manual))return;
+    const percentage=mosaicPercent(mode),cal=percentage?null:mosaicCalibration(p,level);
     const {field}=MOSAIC_LEVELS[level],extent=mosaicExtent(p,level);
     const entry=mosaicValidBoundarySet(p,level,category,entries);
     let estimates;
-    if(entries.length===1)estimates=[100];
-    else if(extent&&entry?.points.length===entries.length-1){
-      const widths=mosaicLengths(extent,entry.points.map(pt=>pt[mosaicAxis(p,level)]),p.mosaic.gaps[level]);
-      const total=widths.reduce((a,b)=>a+b,0);
-      const amounts=stackEntryRelativeAmounts(widths,null,entries.some(item=>item.manual));
-      estimates=amounts.map(({percent},i)=>percent||shiftDecimal(quantizeMeasurement(widths[i]/total,{computed:true}),2));
+    if(percentage&&entries.length===1)estimates=[100];
+    else if((percentage||cal)&&extent&&(entries.length===1||entry?.points.length===entries.length-1)){
+      const coordinates=(entry?.points??[]).map(pt=>pt[mosaicAxis(p,level)]);
+      const widths=mosaicLengths(extent,coordinates,p.mosaic.gaps[level]);
+      if(percentage){
+        const total=widths.reduce((a,b)=>a+b,0);
+        const amounts=stackEntryRelativeAmounts(widths,null,entries.some(item=>item.manual));
+        estimates=amounts.map(({percent},i)=>percent||shiftDecimal(quantizeMeasurement(widths[i]/total,{computed:true}),2));
+      }else estimates=widths.map(width=>quantizeMeasurement(width*cal.unitsPerPixel,{computed:true}));
     }
     entries.forEach((item,i)=>{
-      if(!item.manual)item[field]=estimates?.[i]??null;
+      if(!item.manual)updates.push({item,field,value:estimates?.[i]??null});
     });
   }
   apply('primary',p.categoryObjects);
   for(const {group,rows} of mosaicDataGroups(p))apply('secondary',rows,group.key);
+  for(const {item,field,value} of updates)item[field]=value;
 }

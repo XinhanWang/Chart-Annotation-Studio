@@ -1,0 +1,56 @@
+{
+  "data": {
+    "values": [
+      {
+        "category": "North",
+        "category_value": 300,
+        "category_share": 0.6,
+        "series": "Public",
+        "value": 180,
+        "share": 0.6
+      },
+      {
+        "category": "North",
+        "category_value": 300,
+        "category_share": 0.6,
+        "series": "Private",
+        "value": 120
+      },
+      {
+        "category": "South",
+        "category_value": 200,
+        "series": "Public",
+        "value": 200
+      }
+    ]
+  },
+  "mark": {
+    "type": "rect"
+  },
+  "encoding": {
+    "x": {
+      "field": "category_value",
+      "type": "quantitative"
+    },
+    "y": {
+      "field": "value",
+      "type": "quantitative"
+    },
+    "color": {
+      "field": "series",
+      "type": "nominal",
+      "sort": null
+    }
+  },
+  "usermeta": {
+    "chartType": "mosaic",
+    "table_export": {
+      "tables": [
+        {
+          "id": "data",
+          "path": "/data/values"
+        }
+      ]
+    }
+  }
+}

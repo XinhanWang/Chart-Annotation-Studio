@@ -7,13 +7,13 @@ const scripts=[...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(match
 const ctx=vm.createContext({console,performance,structuredClone,setTimeout,clearTimeout});
 for(const token of ['.vega={}', '.vegaLite={}'])vm.runInContext(scripts.find(script=>script.includes(token)),ctx);
 vm.runInContext(html.split('<script type="module">')[1].split('const $=id=>')[0]+
-  'globalThis.api={defaultProject,makeSpec,importSpec,renderSpec,validate,recalculateMosaic,mosaicLengths};',ctx);
+  'globalThis.api={defaultProject,makeSpec,importSpec,renderSpec,validate,migrateMosaicCalibration,recalculateMosaic,mosaicLengths};',ctx);
 const {api,vega,vegaLite}=ctx;
 const {exportTables}=require('../vendor/vega-lite-table-export.js');
 const plain=value=>JSON.parse(JSON.stringify(value));
 const fixture=name=>JSON.parse(fs.readFileSync('examples/mosaic/'+name+'.gt.json','utf8'));
 const close=(a,b)=>Math.abs(a-b)<1e-10;
-for(const name of ['horizontal','vertical','both-percent','both-absolute']){
+for(const name of ['horizontal','vertical','both-percent','both-absolute','dual-absolute']){
   test(name+' round-trips and renders an independent mosaic view',async()=>{
     const gt=fixture(name),p=api.importSpec(gt);
     assert.equal(p.kind,gt.encoding.x.field==='value'?'mosaic_h':'mosaic_v');
@@ -79,7 +79,7 @@ test('logical split positions exclude half of a uniform interior gap from each a
 });
 test('automatic primary and secondary ratios respect manual labels, gaps and fallback precision',()=>{
   const p=api.importSpec(fixture('both-percent'));
-  p.mosaic.modes={primary:'auto',secondary:'auto'};
+  p.mosaic.modes={primary:'dualPercent',secondary:'dualPercent'};
   p.mosaic.gaps={primary:4,secondary:10};
   p.mosaic.bounds=[{x:0,y:0},{x:100,y:100}];
   p.categoryObjects[1].manual=false;
@@ -113,4 +113,42 @@ test('inconsistent primary values, unsupported layout and null optional fields a
     const gt=fixture('horizontal');update(gt);
     assert.throws(()=>api.importSpec(gt));
   }
+});
+
+test('absolute-primary companions are optional, preserve zero and use separate percentage fields',()=>{
+  const gt=fixture('dual-absolute'),p=api.importSpec(gt);
+  assert.deepEqual(plain(p.mosaic.modes),{primary:'dualAbsolute',secondary:'dualAbsolute'});
+  assert.deepEqual(plain(api.makeSpec(p)),gt);
+  const [table]=exportTables(gt);
+  assert.match(table.csv,/category_share/);
+  assert.match(table.csv,/share/);
+  p.mosaic.modes={primary:'absolute',secondary:'absolute'};
+  assert(api.makeSpec(p).data.values.every(row=>!('category_share' in row)&&!('share' in row)));
+});
+test('old workspaces with companion values migrate to the appropriate dual modes',()=>{
+  const gt=fixture('both-percent'),p=api.importSpec(gt);
+  delete p.mosaic.calibration;
+  p.mosaic.modes={primary:'percent',secondary:'auto'};
+  api.migrateMosaicCalibration(p);
+  assert.deepEqual(plain(p.mosaic.modes),{primary:'dualPercent',secondary:'dualPercent'});
+  assert.deepEqual(plain(api.makeSpec(p)),gt);
+});
+test('two absolute scales independently measure segment differences with gaps and reversed points',()=>{
+  const p=api.importSpec(fixture('both-absolute'));
+  p.mosaic.modes={primary:'autoAbsolute',secondary:'dualAbsolute'};
+  p.mosaic.bounds=[{x:10,y:15},{x:110,y:115}];
+  const [a,b]=p.categoryObjects;
+  p.mosaic.primary={keys:[a.key,b.key],points:[{x:50,y:25}]};
+  p.mosaic.secondary[a.key]={keys:p.rows.slice(0,2).map(row=>row._mosaicKey),points:[{x:35,y:65}]};
+  p.mosaic.gaps={primary:10,secondary:20};
+  p.mosaic.calibration.primary={points:[{x:10,y:15},{x:60,y:15}],values:[100,200]};
+  p.mosaic.calibration.secondary={points:[{x:10,y:115},{x:10,y:15}],values:[1000,600]};
+  for(const item of [...p.categoryObjects,...p.rows])item.manual=false;
+  p.rows[0].share=0;
+  api.recalculateMosaic(p);
+  const rows=api.makeSpec(p).data.values;
+  assert.deepEqual(plain(rows.map(row=>[row.category_value,row.value])),[[70,160],[70,160],[110,400]]);
+  assert.equal(rows[0].share,0);
+  assert(!('share' in rows[1]));
+  assert(!api.makeSpec(p).encoding.x.axis&&!api.makeSpec(p).encoding.y.axis);
 });

@@ -53,7 +53,7 @@ async function run(fixture){
   check([...$('kind').options].map(o=>o.value).join()==='mosaic_h,mosaic_v'&&
     $('calibrationPanel').hidden&&$('heatmapStructure').hidden,'two mosaic subtypes use their own interface and no numeric axis calibration');
   groups(['A','B'],[2,3]);
-  edit($('mosaicPrimaryMode'),'auto');edit($('mosaicSecondaryMode'),'auto');
+  edit($('mosaicPrimaryMode'),'dualPercent');edit($('mosaicSecondaryMode'),'dualPercent');
   edit($('mosaicPrimaryGap'),20);edit($('mosaicSecondaryGap'),20);
   edit(group(0,'category_value'),'41.25%');
   edit(group(0,'category_absolute_value'),300);
@@ -91,7 +91,7 @@ async function run(fixture){
   const measured=gt();
   await upload('projectInput',chartStudio.bundle);
   await settle(()=>snapshot().renderOk&&same(gt(),measured));
-  check(project().mosaic.modes.primary==='auto'&&project().mosaic.gaps.secondary===20,
+  check(project().mosaic.modes.primary==='dualPercent'&&project().mosaic.gaps.secondary===20,
     'workspace restores both measurement choices and evidence');
 
   edit($('kind'),'mosaic_v');groups(['X','Y'],[1,2]);
@@ -106,7 +106,7 @@ async function run(fixture){
     gt().encoding.x.axis.format.includes('p')&&!gt().encoding.y.axis,
     'vertical primary measures width and preserves exact manually entered secondary amounts');
   edit($('mosaicPrimaryMode'),'absolute');edit(group(0,'category_value'),300);edit(group(1,'category_value'),200);
-  edit($('mosaicSecondaryMode'),'auto');
+  edit($('mosaicSecondaryMode'),'dualPercent');
   check($('targetHint').textContent.includes('Y')&&$('targetHint').textContent.includes('从上到下'),
     'vertical secondary skips a single-cell group and measures height inside the next group');
   point(400,135);
@@ -154,6 +154,58 @@ async function run(fixture){
     ['South',200],['South',200],['North',100],['North',100]
   ]),'reapplying existing names in a new order keeps each group and its data together');
 
+  edit($('kind'),'mosaic_v');edit($('kind'),'mosaic_h');
+  groups(['Alpha','Beta'],[2,1]);
+  for(const [i,name] of ['S1','S2','S1'].entries())edit(cell(i,'series'),name);
+  edit($('mosaicPrimaryMode'),'dualAbsolute');edit($('mosaicSecondaryMode'),'autoAbsolute');
+  const cal=(level,index)=>document.querySelector(`[data-mosaic-calibration="${level}"] [data-mosaic-cal-value="${index}"]`);
+  const pickCal=(level,index)=>document.querySelector(`[data-mosaic-calibration="${level}"] [data-mosaic-cal-point="${index}"]`).click();
+  check(!$('mosaicCalibration').hidden&&document.querySelector('[data-mosaic-calibration="primary"] legend').textContent.includes('Y')&&
+    document.querySelector('[data-mosaic-calibration="secondary"] legend').textContent.includes('X'),
+    'absolute modes expose independent calibration panels for their respective dimensions');
+  tool('point');point(90,60);point(90,160);
+  check($('targetHint').textContent.includes('填写两个不同的校准数值')&&!project().mosaic.bounds.length,
+    'two pixel reference points request matching numeric values before geometry capture');
+  edit(cal('primary',0),50);edit(cal('primary',1),150);
+  pickCal('secondary',0);point(80,70);point(280,70);
+  edit(cal('secondary',0),200);edit(cal('secondary',1),100);
+  check($('targetHint').textContent.includes('整体左上角'),'both absolute calibrations advance to the shared geometry');
+  point(80,60);point(480,360);point(110,180);point(200,100);
+  await settle(()=>snapshot().renderOk&&gt()?.data.values[0]?.value===60);
+  check(same(gt().data.values.map(row=>[row.category_value,row.value]),[[120,60],[120,140],[180,200]])&&
+    !gt().encoding.x.axis&&!gt().encoding.y.axis&&gt().data.values.every(row=>!('category_share' in row)&&!('share' in row)),
+    'both dimensions auto-measure absolute sizes with consistent GT and empty companions');
+  edit(group(0,'category_share'),'0%');
+  edit($('mosaicSecondaryMode'),'dualAbsolute');
+  edit(cell(0,'share'),'30.123%');
+  edit(cell(0,'value'),27.123456789);
+  edit(cal('secondary',1),0);
+  await settle(()=>snapshot().renderOk&&gt()?.data.values[1]?.value===280);
+  check(same(gt().data.values.map(row=>row.value),[27.123456789,280,400])&&
+    gt().data.values[0].category_share===0&&gt().data.values[0].share===.30123&&
+    !('share' in gt().data.values[1])&&!('category_share' in gt().data.values[2]),
+    'recalibration updates only the primary metric and keeps manual values and optional shares');
+  history('undo');
+  await settle(()=>snapshot().renderOk&&gt()?.data.values[1]?.value===140);
+  check(gt().data.values[0].share===.30123&&project().mosaic.calibration.secondary.values[1]===100,
+    'undo restores the previous scale and keeps the optional percentage');
+  history('redo');
+  await settle(()=>snapshot().renderOk&&gt()?.data.values[1]?.value===280);
+  const calibrated=gt();
+  await upload('projectInput',chartStudio.bundle);
+  await settle(()=>snapshot().renderOk&&same(gt(),calibrated));
+  check(project().mosaic.calibration.secondary.values[1]===0,'workspace restores numeric calibration and measured data');
+  edit($('mosaicSecondaryMode'),'autoAbsolute');
+  await settle(()=>snapshot().renderOk&&!('share' in gt().data.values[0]));
+  check(gt().data.values[0].value===27.123456789,'single absolute mode exports only its numeric data');
+  edit($('mosaicSecondaryMode'),'dualAbsolute');
+  await settle(()=>snapshot().renderOk&&gt().data.values[0].share===.30123);
+  edit($('mosaicPrimaryMode'),'auto');
+  await settle(()=>snapshot().renderOk&&gt()?.encoding.y.axis?.format);
+  check(gt().data.values.every(row=>!('category_absolute_value' in row)&&!('category_share' in row))&&
+    $('mosaicCalibration').querySelector('[data-mosaic-calibration="primary"]').hidden,
+    'single percentage mode exports only its percentage and deactivates absolute calibration at that level');
+
   await upload('specInput',fixture);
   await settle(()=>snapshot().renderOk&&gt()?.title==='Estimated composition by group');
   check(project().kind==='mosaic_h'&&$('heatmapStructure').hidden&&
@@ -174,5 +226,5 @@ async function run(fixture){
 }
 const fixture=JSON.parse(await readFile(new URL('../examples/mosaic/horizontal.gt.json',import.meta.url),'utf8'));
 const checks=await runInPage(`(${run.toString()})(${JSON.stringify(fixture)})`,process.argv[2]);
-assert.equal(checks.length,26);
+assert.equal(checks.length,35);
 console.log(JSON.stringify(checks,null,2));
