@@ -32,3 +32,27 @@ A manually clicked start boundary, including small measurement offsets from zero
 开启自动比值后，每段占比等于舍入前的端点差值除以整柱高度，再乘 100。类别高度留空或取消勾选时，使用已记录段的差值合计作分母。整柱高度已知时，只要单段的端点差值有效，就能计算该段的占比。自动占比舍入到最多两位小数。纯自动且分母覆盖全部柱段时使用最大余数法，手填占比保留录入精度。关闭自动比值会恢复直接差值。含历史系列高度的旧项目在使用原有分母时保留其计算方式，填写整柱高度后按段端点差值计算。
 
 精简 GT 使用 `bar`、`stack: "zero"`、`stack_order`、百分数 `value` 以及现有类别和系列字段。数值轴标题只填写原图的标题，无标题则留空。各类别合计按实际记录保留，偏离 100% 时仅提示核对。类别高度、共享设置、比值开关、端点差值及测量证据随工程保存。导入已知具有百分比含义的 GT 时，可先选择对应方向的百分比子类。未指定子类时，导入仍识别历史示例的 `Share (%)` 标题。
+
+## 无轴比例校准与双数值录入
+
+四个现有堆叠柱状图子类均可使用「堆叠校准」「数据录入」和「设置段数」。默认使用原来的坐标轴校准和子类对应的录入方式。已有误差区间或独立端点需要保留的 GT 沿用原有坐标轴录入流程。
+
+1. 选择「无轴比例校准」，设置堆叠段数，并按实际顺序录入系列名称。原图只有一根柱且没有类别轴时勾选「单根柱无类别轴」。
+2. 点击「开始取点 / 重测」，先取整柱起点和终点，再依次取内部边界。横向从左到右，纵向从下到上。相邻两段共享同一个边界。取点和重测可撤销。使用坐标轴校准的扩展录入时，依原有顺序从起点依次取内部边界，再取终点。
+3. 直接在数据记录中录入原图标签，或用取点估计。无轴图的绝对值估计需要填写当前柱的绝对总量。总量未知时，百分比模式可按长度得出比例，绝对值仍可人工录入。
+
+| 录入方式 | 精简 GT |
+| --- | --- |
+| 绝对值 | `value` 为实际数值。 |
+| 百分比 | 表中按原图百分数录入，接受 `12.6` 或 `12.6%`，GT 保存 `value: 0.126`。 |
+| 双数值 | `value` 保存比例。已知的绝对数值放在同一行的 `absolute_value`，例如 `78`。保留合法的 `0`，未知值省略。 |
+
+百分比格式沿用 Precision V2 的数值轴格式规则。纯自动闭合的比例使用现有最大余数法。原图手填标签保持输入精度，覆盖同一字段的自动测量值。人工百分比合计偏离 100% 时，质量检查给出提示且可继续导出。清空手填字段可恢复已具备条件的自动测量。
+
+精简 GT 沿用 `bar` 对象、`stack: "zero"` 和 `stack_order`。单根无类别轴的图省略类别字段和对应编码，方向由数值通道确定。`absolute_value` 只写入观测表。CSV、Markdown 和 JSON 表格沿用 `table_export`。Studio 重绘将段名称、百分比和实际可用的绝对值列在柱图下方。无轴显示、总量、分界取点及手填优先状态随工程备份保存。带类别编码的图从精简 GT 恢复观测及结构，坐标轴可见性和原图的校准方式从工程恢复。
+
+| 例图 | 横向 | 纵向 |
+| --- | --- | --- |
+| 无轴绝对值 | [GT](../examples/stack-entry/horizontal-absolute.gt.json) · [SVG](../examples/stack-entry/horizontal-absolute.svg) | [GT](../examples/stack-entry/vertical-absolute.gt.json) · [SVG](../examples/stack-entry/vertical-absolute.svg) |
+| 无轴百分比 | [GT](../examples/stack-entry/horizontal-percent.gt.json) · [SVG](../examples/stack-entry/horizontal-percent.svg) | [GT](../examples/stack-entry/vertical-percent.gt.json) · [SVG](../examples/stack-entry/vertical-percent.svg) |
+| 双数值 | [GT](../examples/stack-entry/horizontal-dual.gt.json) · [SVG](../examples/stack-entry/horizontal-dual.svg) | |

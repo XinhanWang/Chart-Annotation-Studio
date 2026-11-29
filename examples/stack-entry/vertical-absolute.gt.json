@@ -1,0 +1,50 @@
+{
+  "data": {
+    "values": [
+      {
+        "value": 78,
+        "stack_order": 0,
+        "series": "党员及预备党员"
+      },
+      {
+        "value": 518,
+        "stack_order": 1,
+        "series": "共青团员"
+      },
+      {
+        "value": 22,
+        "stack_order": 2,
+        "series": "群众"
+      }
+    ]
+  },
+  "mark": {
+    "type": "bar"
+  },
+  "encoding": {
+    "y": {
+      "field": "value",
+      "type": "quantitative",
+      "stack": "zero"
+    },
+    "color": {
+      "field": "series",
+      "type": "nominal",
+      "sort": null
+    },
+    "order": {
+      "field": "stack_order",
+      "type": "quantitative"
+    }
+  },
+  "usermeta": {
+    "table_export": {
+      "tables": [
+        {
+          "id": "data",
+          "path": "/data/values"
+        }
+      ]
+    }
+  }
+}
