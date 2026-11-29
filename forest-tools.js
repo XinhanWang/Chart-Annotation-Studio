@@ -18,11 +18,12 @@ function forestCell(row,i,key,flags){
   if(key==='category'&&flags.series)return select(p.categoryObjects.map(({key,name},index)=>
     [key,(name===UNNAMED_CATEGORY?'未命名':name)+'（'+(index+1)+'）']),row._categoryKey);
   if(key.endsWith('_clipped'))return `<td><input type="checkbox" ${attrs}${row[key]?' checked':''}></td>`;
-  if(key==='group'&&row.role==='overall')return '<td>—</td>';
+  if(key==='group')return row.role==='overall'?'<td>—</td>':
+    select([['','无分组'],...flags.groupNames.map(name=>[name,name])],row.group??'');
   let value=key==='category'?categoryName(p,row._categoryKey):row[key];
   if(key==='category'&&value===UNNAMED_CATEGORY)value='';
   if(key==='weight'&&finite(value))value=shiftDecimal(value,2)+'%';
-  const text=['category','group'].includes(key);
+  const text=key==='category';
   return `<td><input ${attrs} value="${esc(value)}"${text?'':' inputmode="decimal"'}${key==='weight'?' placeholder="25%"':''}></td>`;
 }
 function editForestCell(index,key,input){
@@ -38,7 +39,8 @@ function editForestCell(index,key,input){
     }else if(key==='role'){
       row.role=input.value;if(row.role==='overall')delete row.group;
     }else if(key==='group'){
-      if(input.value.trim())row.group=input.value.trim();else delete row.group;
+      if(row.role==='overall'||!input.value)delete row.group;
+      else if(forestGroupNames(p).includes(input.value))row.group=input.value;
     }else if(key.endsWith('_clipped')){
       if(input.checked)row[key]=true;else delete row[key];
     }else{
@@ -181,6 +183,8 @@ function syncForestForm(){
   $('activeSeries').closest('label').hidden=true;
   $('categoryLabel').hidden=false;
   $('forestSeriesSettings').hidden=!flags.series;
+  $('forestGroupSettings').hidden=!flags.groups;
+  if(flags.groups)$('forestGroups').value=forestGroupNames(p).join('\n');
   for(const input of $('categoryObjects').querySelectorAll('[data-category]'))
     if(input.value===UNNAMED_CATEGORY){input.value='';input.placeholder='未命名';}
   $('forestCount').value=p.categoryObjects.length||'';
@@ -192,7 +196,7 @@ function syncForestForm(){
   for(const button of $('categoryObjects').querySelectorAll('[data-move-category]'))button.hidden=true;
   $('categoryOrderNote').textContent='用数据记录中的 ↑ / ↓ 调整 GT 行顺序。同名类别位置可以独立标注。';
   $('seriesOrderNote').textContent='填写原图系列名称。批量设置类别位置时，按这些系列创建待标行。';
-  $('orderGuide').textContent='按原图从上到下录入。分组标题写在对应研究的分组栏。';
+  $('orderGuide').textContent=flags.groups?'按原图从上到下录入。在数据记录中为各行选择分组。':'按原图从上到下录入。';
   $('tableNote').textContent='权重按比例或带 % 的原图标签录入。勾选截断后，端点未知可留空。';
 }
 function syncForestAssist(){
@@ -215,6 +219,10 @@ function syncForestAssist(){
 }
 function bindForestTools(){
   $('forestSetCount').onclick=resizeForest;
+  $('forestApplyGroups').onclick=()=>change(()=>{
+    const names=parseObjectNames($('forestGroups').value);
+    p.forest.groupNames=forestGroupNames(p,names);
+  },{form:true});
   $('forestOffset').onchange=e=>change(()=>p.forest.offset=e.target.checked);
   $('forestSeriesMark').onchange=e=>change(()=>p.forest.seriesMark=e.target.value);
   $('forestReverse').onchange=e=>change(()=>p.axes.x.reverse=e.target.checked,{form:true});

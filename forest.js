@@ -7,10 +7,13 @@ const forestFlags=p=>({
   roles:['forest_pooled','forest_grouped','forest_n'].includes(p.kind)||p.rows.some(r=>present(r.role)),
   series:p.kind==='forest_n'||p.rows.some(r=>present(r.series)||r._seriesKey)
 });
+function forestGroupNames(p,names=p.forest.groupNames??[]){
+  return unique([...names,...p.rows.map(row=>row.group).filter(present)]);
+}
 function forestProject(kind,axes){
   return {kind,title:'',xTitle:'',yTitle:'',axes,xType:'quantitative',yType:'nominal',
     legend:true,rows:[],series:[],categories:[],categoryObjects:[],
-    forest:{references:[],domain:null,seriesMark:'color',offset:false}};
+    forest:{references:[],domain:null,seriesMark:'color',offset:false,groupNames:[]}};
 }
 const forestReverse=axis=>axis.calibrated?(axis.v2<axis.v1)!==(axis.p2<axis.p1):!!axis.reverse;
 function forestNumber(raw){
@@ -25,6 +28,8 @@ function checkForestProject(p){
   if(!p.forest||!Array.isArray(p.forest.references)||p.forest.references.some(ref=>!ref||!finite(ref.value))||
     !['color','shape','both'].includes(p.forest.seriesMark)||typeof p.forest.offset!=='boolean'||
     !Array.isArray(p.categoryObjects))fail();
+  const names=p.forest.groupNames;
+  if(names!==undefined&&(!Array.isArray(names)||names.some(name=>typeof name!=='string'||!name.trim())))fail();
   const keys=objects=>{
     if(objects.some(obj=>!obj||typeof obj.key!=='string'||typeof obj.name!=='string'))fail();
     const ids=new Set(objects.map(obj=>obj.key));

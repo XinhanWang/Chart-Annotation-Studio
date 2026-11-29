@@ -132,7 +132,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 <div id="forestSeriesSettings" hidden>
 <label>系列区分<select id="forestSeriesMark"><option value="color">颜色</option><option value="shape">形状</option><option value="both">颜色及形状</option></select></label>
 <label class="check"><input id="forestOffset" type="checkbox"> 同类系列纵向错位</label>
-</div></section>
+</div>
+<details id="forestGroupSettings" hidden>
+<summary>批量输入分组名称</summary>
+<label>每行一个分组<textarea id="forestGroups" rows="4"></textarea></label>
+<p class="muted">空行和重复名称会忽略。已分配给记录的组名会保留。</p>
+<button type="button" class="small" id="forestApplyGroups">应用分组名称</button>
+</details></section>
 <section id="seriesSection"><div class="section-head"><h3>系列</h3><button id="addSeries" class="small">＋ 添加</button></div><p id="seriesOrderNote" class="muted" role="note"></p><details id="seriesBulk"><summary>批量输入系列名称</summary><label>一行一个系列<textarea id="seriesNames" rows="4" placeholder="Series 1&#10;Series 2&#10;Series 3"></textarea></label><p class="muted">按当前顺序改名；多出的行新增系列，减少行数会确认删除末尾系列及记录。空行忽略，同名系列保持独立。</p><button id="applySeriesNames" type="button" class="small">应用系列名称</button></details><div id="seriesList"></div></section><section id="categoryLabel"><div class="section-head"><h3>类别位置（独立对象）</h3></div><p id="categoryOrderNote" class="muted" role="note"></p><details id="categoryBulk"><summary id="categoryBulkLabel">批量输入对象名称</summary><label>一行一个类别位置<textarea id="categories" rows="4" placeholder="A&#10;B&#10;C"></textarea></label><p id="categoryBulkHint" class="muted"></p><button id="applyCategoryNames" type="button" class="small">应用对象名称</button><div id="barPositionTools" hidden>
 <label>实际类别位置数量<input id="barPositionCount" type="number" min="1" step="1"></label>
 <button id="resizeBarPositions" type="button" class="small">设置位置数量</button>
@@ -2617,10 +2623,13 @@ const forestFlags=p=>({
   roles:['forest_pooled','forest_grouped','forest_n'].includes(p.kind)||p.rows.some(r=>present(r.role)),
   series:p.kind==='forest_n'||p.rows.some(r=>present(r.series)||r._seriesKey)
 });
+function forestGroupNames(p,names=p.forest.groupNames??[]){
+  return unique([...names,...p.rows.map(row=>row.group).filter(present)]);
+}
 function forestProject(kind,axes){
   return {kind,title:'',xTitle:'',yTitle:'',axes,xType:'quantitative',yType:'nominal',
     legend:true,rows:[],series:[],categories:[],categoryObjects:[],
-    forest:{references:[],domain:null,seriesMark:'color',offset:false}};
+    forest:{references:[],domain:null,seriesMark:'color',offset:false,groupNames:[]}};
 }
 const forestReverse=axis=>axis.calibrated?(axis.v2<axis.v1)!==(axis.p2<axis.p1):!!axis.reverse;
 function forestNumber(raw){
@@ -2635,6 +2644,8 @@ function checkForestProject(p){
   if(!p.forest||!Array.isArray(p.forest.references)||p.forest.references.some(ref=>!ref||!finite(ref.value))||
     !['color','shape','both'].includes(p.forest.seriesMark)||typeof p.forest.offset!=='boolean'||
     !Array.isArray(p.categoryObjects))fail();
+  const names=p.forest.groupNames;
+  if(names!==undefined&&(!Array.isArray(names)||names.some(name=>typeof name!=='string'||!name.trim())))fail();
   const keys=objects=>{
     if(objects.some(obj=>!obj||typeof obj.key!=='string'||typeof obj.name!=='string'))fail();
     const ids=new Set(objects.map(obj=>obj.key));
@@ -2943,11 +2954,12 @@ function forestCell(row,i,key,flags){
   if(key==='category'&&flags.series)return select(p.categoryObjects.map(({key,name},index)=>
     [key,(name===UNNAMED_CATEGORY?'未命名':name)+'（'+(index+1)+'）']),row._categoryKey);
   if(key.endsWith('_clipped'))return `<td><input type="checkbox" ${attrs}${row[key]?' checked':''}></td>`;
-  if(key==='group'&&row.role==='overall')return '<td>—</td>';
+  if(key==='group')return row.role==='overall'?'<td>—</td>':
+    select([['','无分组'],...flags.groupNames.map(name=>[name,name])],row.group??'');
   let value=key==='category'?categoryName(p,row._categoryKey):row[key];
   if(key==='category'&&value===UNNAMED_CATEGORY)value='';
   if(key==='weight'&&finite(value))value=shiftDecimal(value,2)+'%';
-  const text=['category','group'].includes(key);
+  const text=key==='category';
   return `<td><input ${attrs} value="${esc(value)}"${text?'':' inputmode="decimal"'}${key==='weight'?' placeholder="25%"':''}></td>`;
 }
 function editForestCell(index,key,input){
@@ -2963,7 +2975,8 @@ function editForestCell(index,key,input){
     }else if(key==='role'){
       row.role=input.value;if(row.role==='overall')delete row.group;
     }else if(key==='group'){
-      if(input.value.trim())row.group=input.value.trim();else delete row.group;
+      if(row.role==='overall'||!input.value)delete row.group;
+      else if(forestGroupNames(p).includes(input.value))row.group=input.value;
     }else if(key.endsWith('_clipped')){
       if(input.checked)row[key]=true;else delete row[key];
     }else{
@@ -3106,6 +3119,8 @@ function syncForestForm(){
   $('activeSeries').closest('label').hidden=true;
   $('categoryLabel').hidden=false;
   $('forestSeriesSettings').hidden=!flags.series;
+  $('forestGroupSettings').hidden=!flags.groups;
+  if(flags.groups)$('forestGroups').value=forestGroupNames(p).join('\n');
   for(const input of $('categoryObjects').querySelectorAll('[data-category]'))
     if(input.value===UNNAMED_CATEGORY){input.value='';input.placeholder='未命名';}
   $('forestCount').value=p.categoryObjects.length||'';
@@ -3117,7 +3132,7 @@ function syncForestForm(){
   for(const button of $('categoryObjects').querySelectorAll('[data-move-category]'))button.hidden=true;
   $('categoryOrderNote').textContent='用数据记录中的 ↑ / ↓ 调整 GT 行顺序。同名类别位置可以独立标注。';
   $('seriesOrderNote').textContent='填写原图系列名称。批量设置类别位置时，按这些系列创建待标行。';
-  $('orderGuide').textContent='按原图从上到下录入。分组标题写在对应研究的分组栏。';
+  $('orderGuide').textContent=flags.groups?'按原图从上到下录入。在数据记录中为各行选择分组。':'按原图从上到下录入。';
   $('tableNote').textContent='权重按比例或带 % 的原图标签录入。勾选截断后，端点未知可留空。';
 }
 function syncForestAssist(){
@@ -3140,6 +3155,10 @@ function syncForestAssist(){
 }
 function bindForestTools(){
   $('forestSetCount').onclick=resizeForest;
+  $('forestApplyGroups').onclick=()=>change(()=>{
+    const names=parseObjectNames($('forestGroups').value);
+    p.forest.groupNames=forestGroupNames(p,names);
+  },{form:true});
   $('forestOffset').onchange=e=>change(()=>p.forest.offset=e.target.checked);
   $('forestSeriesMark').onchange=e=>change(()=>p.forest.seriesMark=e.target.value);
   $('forestReverse').onchange=e=>change(()=>p.axes.x.reverse=e.target.checked,{form:true});
@@ -6496,7 +6515,7 @@ function syncCalibrationStatus(){
 }
 function columns(){if(isForest(p))return forestColumns(p);if(isBubble(p))return ['x','y',bubbleField(p),...(p.kind.endsWith('_n')||p.legend?['series']:[])];if(isSmoothLine(p)){const axis=lineCategoryAxis(p);return ['x',...(axis==='x'?['_curvePosition']:[]),'y',...(axis==='y'?['_curvePosition']:[]),...(p.kind.endsWith('_n')||p.legend?['series']:[])];}if(isRadar(p))return ['category','value',...(!isSingleRadar(p)||p.legend?['series']:[]),...(isRadarStack(p)?['stack_order']:[])];if(isComposite(p))return ['category','value','series',...(hasErrors(p)?['lower','upper']:[]),...($('advancedFields').checked?['path_order']:[])];if(isPie(p))return ['category','value'];if(isBox(p))return ['category',...BOX_FIELDS,'outliers'];const series=p.kind.endsWith('_1')?[]:['series'];if(isArea(p))return [categoryField(p),'y','baseline',...series,...(p.kind==='area_stack'?['stack_order']:[])];if(isHistogramStack(p))return ['histogram_bin','value','series','stack_order'];if(isHistogram(p))return [...HISTOGRAM_FIELDS,...series];return bar()?['category','value',...series,...(isStack(p)?['start','end']:[]),...(isPercentStack(p)?['difference','stack_order']:[]),...(hasErrors(p)?['lower','upper']:[])]:['x','y',...series,...(p.kind.startsWith('line')&&$('advancedFields').checked?['path_order']:[])];}
 const columnNames={role:'统计角色',group:'分组',weight:'权重',lower_clipped:'下限截断',upper_clipped:'上限截断',size:'大小',size_relative:'面积占比',_curvePosition:'采样位置',category:'类别',histogram_bin:'所属分箱',bin_start:'分箱起始 bin_start',bin_end:'分箱结束 bin_end',value:'数值',series:'系列',x:'X',y:'Y',baseline:'下界 baseline',start:'段起点',end:'段终点',difference:'端点差值',stack_order:'堆叠顺序',path_order:'路径顺序',lower:'下限',upper:'上限',q1:'Q1',median:'中位数',q3:'Q3',outliers:'异常值'};
-function table(){if(isHeatmap(p)){syncHeatmapTable();return;}const cols=columns(),bubble=isBubble(p),forest=isForest(p)?forestFlags(p):null;$('tableHead').innerHTML='<tr><th># / 来源</th>'+cols.map(k=>`<th>${isArea(p)&&k==='y'?'上界 Y':isHistogram(p)&&k==='value'?'统计值 value':isPercentStack(p)&&k==='value'?'占比 (%)':columnNames[k]}</th>`).join('')+'</tr>';
+function table(){if(isHeatmap(p)){syncHeatmapTable();return;}const cols=columns(),bubble=isBubble(p),forest=isForest(p)?{...forestFlags(p),groupNames:forestGroupNames(p)}:null;$('tableHead').innerHTML='<tr><th># / 来源</th>'+cols.map(k=>`<th>${isArea(p)&&k==='y'?'上界 Y':isHistogram(p)&&k==='value'?'统计值 value':isPercentStack(p)&&k==='value'?'占比 (%)':columnNames[k]}</th>`).join('')+'</tr>';
 $('tableBody').innerHTML=p.rows.map((r,i)=>{
 const bubbleValues=bubble?bubbleObservation(p,r,p.evidence?.[i]):null;
 return `<tr class="${i===selected?'selected':''}" data-row="${i}"><td>${(isStat(p)||isForest(p))?`<button class="small" data-move="-1" data-index="${i}" title="上移类别">↑</button><button class="small" data-move="1" data-index="${i}" title="下移类别">↓</button> `:''}${i+1} ${isHistogram(p)?'<span data-row-source>'+rowSource(i)+'</span>':p.evidence?.[i]?.pixel&&!(isPercentStack(p)&&p.evidence[i].valueOverride)?'⌖':'✎'}${discreteSmooth(p)?

@@ -35,6 +35,8 @@ async function run(fixtures){
     return $('axisFields').querySelector(`[data-axis="x"][data-field="${field}"]`);
   }
   function resize(n){$('forestCount').value=String(n);$('forestSetCount').click();}
+  function groups(names){$('forestGroups').value=names;$('forestApplyGroups').click();}
+  const groupOptions=i=>[...cell(i,'group').options].map(option=>option.value);
   window.confirm=()=>true;
   await $('demo').onclick();
   edit($('family'),'forest');
@@ -69,7 +71,16 @@ async function run(fixtures){
 
   edit($('kind'),'forest_grouped');resize(4);
   for(const [i,name] of ['Study A','Sub A','Study B','Overall'].entries())edit(cell(i,'category'),name);
+  groups(' Group A \n\nGroup B\nGroup A');
+  check(!$('forestGroupSettings').hidden&&same(groupOptions(0),['','Group A','Group B']),
+    'grouped rows offer a dropdown with unique names from a pasted list');
   for(const [i,name] of ['Group A','Group A','Group B'].entries())edit(cell(i,'group'),name);
+  groups('Group C');
+  check(same(groupOptions(0),['','Group C','Group A','Group B'])&&cell(2,'group').value==='Group B',
+    'applying a new name list preserves groups assigned to records');
+  edit(cell(2,'group'),'');
+  check(!('group' in project().rows[2]),'the unassigned choice clears the group');
+  edit(cell(2,'group'),'Group B');
   edit(cell(1,'role'),'subtotal');edit(cell(3,'role'),'overall');
   for(let i=0;i<4;i++)for(const [key,value] of Object.entries({value:i,lower:i-.2,upper:i+.3}))edit(cell(i,key),value);
   await settle(()=>snapshot().renderOk&&gt()?.data.values[1]?.role==='subtotal');
@@ -86,6 +97,7 @@ async function run(fixtures){
 
   check(same([...cell(0,'role').options].map(option=>option.value),['study','subtotal','overall'])&&
     cell(0,'group')&&cell(0,'series'),'new multi-series rows offer all three roles alongside group and series');
+  groups('Group A\nSpare group');
   $('addCategory').click();
   edit(cell(2,'category'),project().categoryObjects.at(-1).key);
   for(const [i,name] of ['Study','Subtotal','Overall'].entries()){
@@ -101,6 +113,15 @@ async function run(fixtures){
   ])&&$('preview').textContent.includes('Group A')&&
     $('preview').querySelectorAll('.mark-line.role-mark path').length===2,
     'multi-series summaries export their roles and series and preview as diamonds');
+  const groupedModels=gt();
+  await upload('projectInput',chartStudio.bundle);
+  await settle(()=>snapshot().renderOk&&gt()?.data.values[2]?.role==='overall');
+  check(same(groupOptions(0),['','Group A','Spare group'])&&same(gt(),groupedModels)&&
+    !JSON.stringify(gt()).includes('Spare group'),'workspace restores all group names and compact GT keeps only assigned groups');
+  await upload('specInput',groupedModels);
+  await settle(()=>snapshot().renderOk&&gt()?.data.values[2]?.role==='overall');
+  check(same(groupOptions(0),['','Group A'])&&cell(1,'group').value==='Group A',
+    'GT import populates the dropdown with groups assigned in an existing chart');
 
   const blobs=[];
   const create=URL.createObjectURL.bind(URL);
@@ -137,5 +158,5 @@ async function run(fixtures){
 const fixtures=Object.fromEntries(await Promise.all(['multi-series','identity-percent'].map(async name=>
   [name,JSON.parse(await readFile(new URL('../examples/forest/'+name+'.gt.json',import.meta.url),'utf8'))])));
 const checks=await runInPage(`(${run.toString()})(${JSON.stringify(fixtures)})`,process.argv[2]);
-assert.equal(checks.length,21);
+assert.equal(checks.length,26);
 console.log(JSON.stringify(checks,null,2));
