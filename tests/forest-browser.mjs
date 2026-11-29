@@ -84,6 +84,24 @@ async function run(fixtures){
   cell(1,'value').click();$('forestSkip').click();
   check(project().rows.map(r=>r.series).join()==='Model A,Model A,Model B','skipped series creates no observation');
 
+  check(same([...cell(0,'role').options].map(option=>option.value),['study','subtotal','overall'])&&
+    cell(0,'group')&&cell(0,'series'),'new multi-series rows offer all three roles alongside group and series');
+  $('addCategory').click();
+  edit(cell(2,'category'),project().categoryObjects.at(-1).key);
+  for(const [i,name] of ['Study','Subtotal','Overall'].entries()){
+    const key=project().categoryObjects[i].key;
+    edit(document.querySelector(`[data-category="${key}"]`),name);
+    edit(cell(i,'group'),'Group A');
+    for(const [field,value] of Object.entries({value:i+1,lower:i+.75,upper:i+1.5}))edit(cell(i,field),value);
+  }
+  edit(cell(0,'role'),'study');edit(cell(1,'role'),'subtotal');edit(cell(2,'role'),'overall');
+  await settle(()=>snapshot().renderOk&&gt()?.data.values[2]?.role==='overall');
+  check(same(gt().data.values.map(({role,group,series})=>[role,group??null,series]),[
+    ['study','Group A','Model A'],['subtotal','Group A','Model A'],['overall',null,'Model B']
+  ])&&$('preview').textContent.includes('Group A')&&
+    $('preview').querySelectorAll('.mark-line.role-mark path').length===2,
+    'multi-series summaries export their roles and series and preview as diamonds');
+
   const blobs=[];
   const create=URL.createObjectURL.bind(URL);
   URL.createObjectURL=blob=>{blobs.push(blob);return create(blob);};
@@ -119,5 +137,5 @@ async function run(fixtures){
 const fixtures=Object.fromEntries(await Promise.all(['multi-series','identity-percent'].map(async name=>
   [name,JSON.parse(await readFile(new URL('../examples/forest/'+name+'.gt.json',import.meta.url),'utf8'))])));
 const checks=await runInPage(`(${run.toString()})(${JSON.stringify(fixtures)})`,process.argv[2]);
-assert.equal(checks.length,19);
+assert.equal(checks.length,21);
 console.log(JSON.stringify(checks,null,2));

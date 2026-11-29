@@ -3,8 +3,8 @@ const FOREST_FIELDS=['value','lower','upper'];
 const FOREST_ROLES=['study','subtotal','overall'];
 const forestSummary=row=>row.role==='subtotal'||row.role==='overall';
 const forestFlags=p=>({
-  groups:p.kind==='forest_grouped'||p.rows.some(r=>present(r.group)||r.role==='subtotal'),
-  roles:['forest_pooled','forest_grouped'].includes(p.kind)||p.rows.some(r=>present(r.role)),
+  groups:['forest_grouped','forest_n'].includes(p.kind)||p.rows.some(r=>present(r.group)||r.role==='subtotal'),
+  roles:['forest_pooled','forest_grouped','forest_n'].includes(p.kind)||p.rows.some(r=>present(r.role)),
   series:p.kind==='forest_n'||p.rows.some(r=>present(r.series)||r._seriesKey)
 });
 function forestProject(kind,axes){

@@ -7,7 +7,7 @@
 | 普通森林图 | 每个类别位置一条中心估计值和区间。 | [GT](../examples/forest/ordinary.gt.json) · [重绘](../examples/forest/ordinary.svg) |
 | 合并效应森林图 | 在数据记录中将总体合并效应设为「总体汇总」。 | [GT](../examples/forest/pooled.gt.json) · [重绘](../examples/forest/pooled.svg) |
 | 分组森林图 | 按组内研究、可选分组汇总、下一组、可选总体汇总的顺序填写记录。将原图分组标题填入相应记录的分组栏。 | [GT](../examples/forest/grouped.gt.json) · [重绘](../examples/forest/grouped.svg) |
-| 多系列森林图 | 先录入系列名，再设置类别位置数。按类别和系列推进。缺失系列可跳过。选择颜色、形状或两者作为系列区分方式。同类系列在原图上下错开时，勾选纵向错位。 | [GT](../examples/forest/multi-series.gt.json) · [重绘](../examples/forest/multi-series.svg) |
+| 多系列森林图 | 先录入系列名，再设置类别位置数。按类别和系列推进。缺失系列可跳过。每行可填写分组，并选择普通研究、分组汇总或总体汇总。选择颜色、形状或两者作为系列区分方式。同类系列在原图上下错开时，勾选纵向错位。 | [GT](../examples/forest/multi-series.gt.json) · [重绘](../examples/forest/multi-series.svg) |
 
 只校准连续 X 轴。在校准面板选择线性或对数轴，在原图截取两个已知刻度并填写对应数值。轴反向由校准刻度确定，纯手工录入时也可直接设为反向。原图 X 刻度带百分号时启用现有百分比选项，并按原图显示值录入，例如把 25% 录入为 25。画布取点遵循现有 Precision V2 精度规则。
 
