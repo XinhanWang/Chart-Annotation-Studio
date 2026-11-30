@@ -1,0 +1,275 @@
+const forestHandle=field=>field==='value'?'pixel':field+'Pixel';
+const forestField=handle=>handle==='pixel'?'value':handle.replace(/Pixel$/,'');
+const forestNextField=row=>FOREST_FIELDS.find(field=>!finite(row[field])&&
+  !(row[field]===null&&row[field+'_clipped']));
+const FOREST_ROLE_NAMES={study:'普通研究',subtotal:'分组汇总',overall:'总体汇总'};
+function forestColumns(p){
+  const {groups,roles,series}=forestFlags(p);
+  return ['category',...(groups?['group']:[]),...(roles?['role']:[]),...(series?['series']:[]),
+    ...FOREST_FIELDS,'weight','lower_clipped','upper_clipped'];
+}
+function forestCell(row,i,key,flags){
+  const attrs=`data-i="${i}" data-key="${key}" aria-label="第 ${i+1} 行 ${columnNames[key]}"`;
+  const select=(choices,value)=>`<td><select ${attrs}>${choices.map(([id,label])=>
+    `<option value="${esc(id)}"${id===value?' selected':''}>${esc(label)}</option>`).join('')}</select></td>`;
+  if(key==='role')return select(Object.entries(FOREST_ROLE_NAMES).filter(([role])=>
+    role!=='subtotal'||flags.groups),row.role??'study');
+  if(key==='series')return select([['','无系列'],...p.series.map(s=>[s.key,s.name])],row._seriesKey??'');
+  if(key==='category'&&flags.series)return select(p.categoryObjects.map(({key,name},index)=>
+    [key,(name===UNNAMED_CATEGORY?'未命名':name)+'（'+(index+1)+'）']),row._categoryKey);
+  if(key.endsWith('_clipped'))return `<td><input type="checkbox" ${attrs}${row[key]?' checked':''}></td>`;
+  if(key==='group')return row.role==='overall'?'<td>—</td>':
+    select([['','无分组'],...flags.groupNames.map(name=>[name,name])],row.group??'');
+  let value=key==='category'?categoryName(p,row._categoryKey):row[key];
+  if(key==='category'&&value===UNNAMED_CATEGORY)value='';
+  if(key==='weight'&&finite(value))value=shiftDecimal(value,2)+'%';
+  const text=key==='category';
+  return `<td><input ${attrs} value="${esc(value)}"${text?'':' inputmode="decimal"'}${key==='weight'?' placeholder="25%"':''}></td>`;
+}
+function editForestCell(index,key,input){
+  if(!key||!p.rows[index])return;
+  if(!change(()=>{
+    const row=p.rows[index],working=!!forestNextField(row);
+    if(key==='category'){
+      if(forestFlags(p).series){row._categoryKey=input.value;row.category=categoryName(p,input.value);}
+      else renameObject(p,'category',row._categoryKey,barCategoryLabel(input.value.trim()));
+    }else if(key==='series'){
+      if(input.value){row._seriesKey=input.value;row.series=seriesName(p,input.value);}
+      else{delete row._seriesKey;delete row.series;}
+    }else if(key==='role'){
+      row.role=input.value;if(row.role==='overall')delete row.group;
+    }else if(key==='group'){
+      if(row.role==='overall'||!input.value)delete row.group;
+      else if(forestGroupNames(p).includes(input.value))row.group=input.value;
+    }else if(key.endsWith('_clipped')){
+      if(input.checked)row[key]=true;else delete row[key];
+    }else{
+      const value=forestNumber(input.value);
+      if(key==='weight'){
+        if(value===null)delete row.weight;
+        else{
+          if(value<0)throw Error('权重必须为非负数');
+          row.weight=printedPercent(input.value.trim())===null?value:shiftDecimal(value,-2);
+        }
+      }else{
+        row[key]=value;
+        recordTablePercent(row,key,printedPercent(input.value.trim())===null?null:'x');
+        const evidence=(p.evidence??=[])[index]??={};
+        delete evidence[forestHandle(key)];
+        evidence.role='transcribed';evidence.source='manual_edit';
+      }
+    }
+    if(working&&selected===index)advanceForestTarget(index);
+  },{form:key==='category'}))table();
+}
+function appendForestRow(cat,series,group,index=p.rows.length){
+  const row={category:cat.name,_categoryKey:cat.key,value:null,lower:null,upper:null};
+  if(series)Object.assign(row,{series:series.name,_seriesKey:series.key});
+  if(group)row.group=group;
+  p.rows.splice(index,0,row);
+  (p.evidence??=[]).splice(index,0,{role:'transcribed',source:'manual_entry'});
+  return index;
+}
+function addForestRow(){
+  change(()=>{
+    const {series,groups}=forestFlags(p), previous=p.rows[selected]??p.rows.at(-1);
+    const existing=series&&p.categoryObjects.find(c=>c.key===previous?._categoryKey);
+    const match=existing&&p.series.find(s=>!p.rows.some(r=>r._categoryKey===existing.key&&r._seriesKey===s.key));
+    const cat=match?existing:addObject(p,'category',UNNAMED_CATEGORY);
+    const index=match?p.rows.findLastIndex(r=>r._categoryKey===cat.key)+1:p.rows.length;
+    selected=appendForestRow(cat,match||(series?p.series[0]:null),groups?previous?.group:null,index);
+    selectedHandle='pixel';
+  },{form:true});
+}
+function resizeForest(){
+  const n=Number($('forestCount').value),list=p.categoryObjects;
+  if(!Number.isSafeInteger(n)||n<1||n>10000){toast('请输入 1–10000 个类别位置');return;}
+  if(n<list.length&&!confirm('减少类别位置会删除末尾位置及对应记录。继续？'))return;
+  change(()=>{
+    const {series}=forestFlags(p);
+    if(series&&!p.series.length)throw Error('请先填写系列名称');
+    if(n*(series?p.series.length:1)>10000)throw Error('批量设置最多生成 10000 条记录');
+    if(n<list.length){
+      const removed=new Set(list.splice(n).map(c=>c.key));
+      for(let i=p.rows.length-1;i>=0;i--)if(removed.has(p.rows[i]._categoryKey)){
+        p.rows.splice(i,1);p.evidence?.splice(i,1);
+      }
+    }
+    while(list.length<n)list.push(newObject(p,'category',UNNAMED_CATEGORY));
+    const existing=new Set(p.rows.map(row=>row._categoryKey));
+    for(const cat of list){
+      if(existing.has(cat.key))continue;
+      for(const entry of series?p.series:[null])appendForestRow(cat,entry);
+    }
+    p.categories=list.map(cat=>cat.name);
+    selected=p.rows.findIndex(forestNextField);
+    selectedHandle='pixel';
+  },{form:true});
+}
+function forestTarget(){
+  const explicit=$('forestMeasureField').value;
+  if(selected>=0&&p.rows[selected]&&explicit)return {index:selected,field:explicit};
+  const index=selected>=0&&p.rows[selected]&&forestNextField(p.rows[selected])?
+    selected:p.rows.findIndex(forestNextField);
+  return index<0?null:{index,field:forestNextField(p.rows[index])};
+}
+function storeForestPoint(i,field,pt){
+  const row=p.rows[i], ev=(p.evidence??=[])[i]??={};
+  const value=measureProjectAxis(p,'x',pt.x);
+  row[field]=value;
+  clearMeasuredField(row,field);
+  ev[forestHandle(field)]={x:pt.x,y:field==='value'?pt.y:ev.pixel?.y??pt.y};
+  if(field==='value')for(const key of ['lowerPixel','upperPixel'])if(ev[key])ev[key].y=pt.y;
+  ev.role='observation';ev.source='pixel_measurement';
+  return normalizeForestEndpoints(row,ev)?(field==='lower'?'upper':field==='upper'?'lower':field):field;
+}
+function normalizeForestEndpoints(row,ev){
+  if(!ev?.lowerPixel||!ev.upperPixel||row.lower_clipped||row.upper_clipped||row.lower<=row.upper)return false;
+  [row.lower,row.upper]=[row.upper,row.lower];
+  [ev.lowerPixel,ev.upperPixel]=[ev.upperPixel,ev.lowerPixel];
+  return true;
+}
+function recalculateForest(){
+  const value=pt=>measureProjectAxis(p,'x',pt.x);
+  for(const [i,row] of p.rows.entries()){
+    const evidence=p.evidence?.[i];
+    for(const field of FOREST_FIELDS){
+      const pt=evidence?.[forestHandle(field)];
+      if(pt)row[field]=value(pt);
+    }
+    normalizeForestEndpoints(row,evidence);
+  }
+  for(const ref of p.forest.references)if(ref.pixel)ref.value=value(ref.pixel);
+}
+function advanceForestTarget(index){
+  if(forestNextField(p.rows[index]))return;
+  const next=p.rows.findIndex((row,i)=>i>index&&forestNextField(row));
+  if(next>=0){selected=next;selectedHandle='pixel';}
+}
+function forestAuxValue(raw){
+  const value=forestNumber(raw);
+  return printedPercent(raw.trim())!==null&&!percentLabels(p,'x')?shiftDecimal(value,-2):value;
+}
+function recordForestClick(raw){
+  calibrated();
+  if(tool==='forest-reference'){
+    const value=measureProjectAxis(p,'x',raw.x);
+    change(()=>p.forest.references.push({value,pixel:raw}));
+    return;
+  }
+  const target=forestTarget();
+  if(!target){toast('没有待测记录，请添加记录或选择重测字段');return;}
+  const {index,field}=target;
+  change(()=>{
+    const stored=storeForestPoint(index,field,raw);
+    $('forestMeasureField').value='';
+    selected=index;selectedHandle=forestHandle(stored);
+    advanceForestTarget(index);
+  });
+}
+
+function syncForestForm(){
+  const forest=isForest(p);
+  $('forestControls').hidden=!forest;
+  $('forestSetup').hidden=!forest;
+  document.querySelector('[data-tool="forest-reference"]').hidden=!forest;
+  if(!forest){
+    $('forestMeasureField').value='';
+    return;
+  }
+  const flags=forestFlags(p);
+  $('seriesSection').hidden=!flags.series;
+  $('legend').parentElement.hidden=true;
+  $('activeSeries').closest('label').hidden=true;
+  $('categoryLabel').hidden=false;
+  $('forestSeriesSettings').hidden=!flags.series;
+  $('forestGroupSettings').hidden=!flags.groups;
+  if(flags.groups)$('forestGroups').value=forestGroupNames(p).join('\n');
+  for(const input of $('categoryObjects').querySelectorAll('[data-category]'))
+    if(input.value===UNNAMED_CATEGORY){input.value='';input.placeholder='未命名';}
+  $('forestCount').value=p.categoryObjects.length||'';
+  $('forestOffset').checked=p.forest.offset;
+  $('forestSeriesMark').value=p.forest.seriesMark;
+  $('forestReverse').checked=forestReverse(p.axes.x);
+  $('forestReverse').disabled=p.axes.x.calibrated;
+  for(const [i,id] of ['forestMin','forestMax'].entries())$(id).value=p.forest.domain?.[i]??'';
+  for(const button of $('categoryObjects').querySelectorAll('[data-move-category]'))button.hidden=true;
+  $('categoryOrderNote').textContent='用数据记录中的 ↑ / ↓ 调整 GT 行顺序。同名类别位置可以独立标注。';
+  $('seriesOrderNote').textContent='填写原图系列名称。批量设置类别位置时，按这些系列创建待标行。';
+  $('orderGuide').textContent=flags.groups?'按原图从上到下录入。在数据记录中为各行选择分组。':'按原图从上到下录入。';
+  $('tableNote').textContent='权重按比例或带 % 的原图标签录入。勾选截断后，端点未知可留空。';
+}
+function syncForestAssist(){
+  if(!isForest(p))return;
+  const target=forestTarget(),row=target&&p.rows[target.index];
+  const name=row?categoryName(p,row._categoryKey):null;
+  const description=target?`第 ${target.index+1} 行 · ${name===UNNAMED_CATEGORY?'未命名':name}${row.series?' · '+row.series:''} · ${columnNames[target.field]}`:'没有待测记录';
+  $('targetHint').textContent=$('targetTop').textContent=description;
+  $('targetProgress').textContent=p.rows.filter(r=>!forestNextField(r)).length+' / '+p.rows.length;
+  $('numericLock').hidden=$('unlockPoint').hidden=true;
+  $('forestReverse').checked=forestReverse(p.axes.x);
+  $('forestReverse').disabled=p.axes.x.calibrated;
+  $('forestSkip').hidden=!forestFlags(p).series;
+  $('forestSkip').disabled=!target||FOREST_FIELDS.some(field=>finite(row[field]));
+  $('forestMeasureField').disabled=selected<0;
+  $('categoryAxisNote').textContent='Y 轴按数据记录的类别位置排列，只校准 X 轴。';
+  $('forestReferences').innerHTML=p.forest.references.map((ref,i)=>
+    `<label>参考线 ${i+1}<input data-forest-ref="${i}" value="${esc(ref.value)}" inputmode="decimal"></label>
+     <button type="button" data-remove-forest-ref="${i}" aria-label="删除参考线 ${i+1}">×</button>`).join('');
+}
+function bindForestTools(){
+  $('forestSetCount').onclick=resizeForest;
+  $('forestApplyGroups').onclick=()=>change(()=>{
+    const names=parseObjectNames($('forestGroups').value);
+    p.forest.groupNames=forestGroupNames(p,names);
+  },{form:true});
+  $('forestOffset').onchange=e=>change(()=>p.forest.offset=e.target.checked);
+  $('forestSeriesMark').onchange=e=>change(()=>p.forest.seriesMark=e.target.value);
+  $('forestReverse').onchange=e=>change(()=>p.axes.x.reverse=e.target.checked,{form:true});
+  $('forestSetDomain').onclick=()=>{
+    if(!change(()=>{
+      const domain=['forestMin','forestMax'].map(id=>forestAuxValue($(id).value));
+      if(domain.every(value=>value===null))p.forest.domain=null;
+      else{
+        if(!domain.every(finite)||domain[0]>=domain[1]||p.axes.x.type==='log'&&domain[0]<=0)
+          throw Error('请输入两个递增的绘图区边界，对数轴须大于零');
+        p.forest.domain=domain;
+      }
+      delete p.forest.domainExact;
+    },{form:true}))syncForestForm();
+  };
+  $('forestMeasureField').onchange=syncForestAssist;
+  $('forestSkip').onclick=()=>{
+    const target=forestTarget();
+    if(!target)return;
+    selected=target.index;
+    $('forestMeasureField').value='';
+    $('deleteRow').onclick();
+  };
+  $('forestAddReference').onclick=()=>change(()=>{
+    const input=$('forestReferenceValue'),value=forestAuxValue(input.value);
+    if(value===null)throw Error('请填写参考线数值');
+    p.forest.references.push({value});
+    input.value='';
+  });
+  $('forestReferences').onchange=e=>{if(!change(()=>{
+    const value=forestAuxValue(e.target.value);
+    if(value===null)throw Error('请填写参考线数值');
+    p.forest.references[+e.target.dataset.forestRef]={value};
+  }))syncForestAssist();};
+  $('forestReferences').onclick=e=>{
+    if(e.target.dataset.removeForestRef!==undefined)
+      change(()=>p.forest.references.splice(+e.target.dataset.removeForestRef,1));
+  };
+  $('tableBody').addEventListener('click',e=>{
+    const button=e.target.closest('[data-move]');
+    if(!isForest(p)||!button)return;
+    const i=+button.dataset.index,j=i+Number(button.dataset.move);
+    if(j<0||j>=p.rows.length)return;
+    change(()=>{
+      [p.rows[i],p.rows[j]]=[p.rows[j],p.rows[i]];
+      [p.evidence[i],p.evidence[j]]=[p.evidence[j],p.evidence[i]];
+      selected=j;
+    });
+  });
+}

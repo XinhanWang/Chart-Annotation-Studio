@@ -131,9 +131,9 @@ function measuredSmoothTime(project,axis,pixel){
 }
 
 function styleSmoothTimePreview(spec,axis){
-  const def=spec.encoding[axis],times=spec.data.values.map(row=>parseSmoothTime(row[axis]));
+  const def=spec.encoding[axis],rows=allTableRows(spec),times=rows.map(row=>parseSmoothTime(row[axis]));
   const precision=Math.max(...times.map(time=>time.precision)),family=times[0].family;
-  spec.data.values.forEach((row,i)=>{row[axis]=times[i].time;});
+  rows.forEach((row,i)=>{row[axis]=times[i].time;});
   def.scale={...def.scale,type:'utc',nice:false};
   def.axis={...def.axis,format:TIME_FORMATS[family][precision]};
 }
@@ -217,19 +217,23 @@ function makeSmoothSpec(p,observation){
   const withSeries=p.legend||seriesKeys.length>1;
   const repeatedSeries=p.legend&&unique(seriesKeys.map(key=>seriesName(p,key))).length<seriesKeys.length;
   const id=axis+'_id';
-  const ordered=axis||temporal?[...p.rows].sort((a,b)=>seriesRank.get(identity(a))-seriesRank.get(identity(b))||
+  const samples=axis||temporal?[...p.rows].sort((a,b)=>seriesRank.get(identity(a))-seriesRank.get(identity(b))||
     (time?time.get(a).time-time.get(b).time:smoothRowPosition(p,a,positions)-smoothRowPosition(p,b,positions))):p.rows;
+  const ordered=seriesAxisOrder(p,samples),right=hasSeriesAxes(p)?new Set():null;
+  const outputRanks=right?new Map(unique(ordered.map(identity)).map((key,i)=>[key,i])):seriesRank;
   const positioned=axis&&needsSmoothPositionIDs(axis,categories,positions,ordered);
   const rows=ordered.map(row=>{
     const out={x:row.x,y:row.y};
     if(time)out[temporal]=time.get(row).label;
     if(positioned)out[id]=smoothRowPosition(p,row,positions)+0;
     if(withSeries){
-      const index=seriesRank.get(identity(row));
+      const index=outputRanks.get(identity(row));
       out.series=p.legend?row.series:'Series '+(index+1);
       if(repeatedSeries)out.series_id='S'+(index+1);
     }
-    return observation(orderRow(out),row);
+    const result=observation(orderRow(out),row);
+    if(right&&measurementAxis(p,identity(row))==='r')right.add(result);
+    return result;
   });
   const encoding=Object.fromEntries(['x','y'].map(channel=>{
     const title=p[channel+'Title'],cal=p.axes[channel];
@@ -245,9 +249,10 @@ function makeSmoothSpec(p,observation){
   if(withSeries)encoding.color={field:repeatedSeries?'series_id':'series',type:'nominal',sort:null};
   const observed=new Set(p.rows.map(row=>row._categoryKey));
   const missing=axis?categories.filter(c=>!observed.has(c.key)).map(c=>({position:positions.get(c.key),label:c.name})):[];
-  return {...(present(p.title)?{title:copy(p.title)}:{}),data:{values:rows},
+  const spec={...(present(p.title)?{title:copy(p.title)}:{}),data:{values:rows},
     mark:{type:'line',interpolate:'monotone'},encoding,
     ...(missing.length?{usermeta:{[axis+'_labels']:missing}}:{})};
+  return right?makeSeriesAxisSpec(p,spec,right):spec;
 }
 
 function smoothLabelEntries(gt,axis){
@@ -257,7 +262,7 @@ function smoothLabelEntries(gt,axis){
   return entries;
 }
 function smoothCategories(gt,axis,positioned){
-  const def=gt.encoding[axis],id=axis+'_id',rows=gt.data.values;
+  const def=gt.encoding[axis],id=axis+'_id',rows=allTableRows(gt);
   const missing=smoothLabelEntries(gt,axis);
   const observed=new Map();
   for(const row of rows){
@@ -391,7 +396,7 @@ function styleSmoothPreview(spec){
       labelExpr:JSON.stringify(labels.map(entry=>entry.label))+'[indexof('+JSON.stringify(values)+',datum.value)]'};
     if(positioned){
       const domain=[Infinity,-Infinity];
-      for(const position of [...spec.data.values.map(row=>row[def.field]),...values]){
+      for(const position of [...allTableRows(spec).map(row=>row[def.field]),...values]){
         domain[0]=Math.min(domain[0],position);domain[1]=Math.max(domain[1],position);
       }
       def.scale={...def.scale,zero:false,domain,...(axis==='y'?{reverse:true}:{})};
@@ -546,20 +551,20 @@ function refreshSmoothPositions(p){
   applySmoothSamplePositions(projectSmoothSamplePositions(p,p.rows));
 }
 
-function smoothPointData(pt){
+function smoothPointData(pt,key=assist().series){
   const axis=discreteSmooth(p),sample=sampleSmoothPosition(smoothAnchorProfile(p),pt[axis]);
-  calibrated();
-  const numeric=otherAxis(axis);
-  return {[axis]:sample.category?.name??null,[numeric]:measureProjectAxis(p,numeric,pt[numeric]),
+  calibrated(false,key);
+  const numeric=otherAxis(axis),calibration=numericChannelAxis(p,numeric,key);
+  return {[axis]:sample.category?.name??null,[numeric]:measureProjectAxis(p,calibration,pt[numeric]),
     _categoryKey:sample.category?.key,_curveRawPosition:sample.raw,_curvePosition:sample.position};
 }
-function smoothFreeData(pt){
-  const data=smoothPointData(pt);
+function smoothFreeData(pt,key){
+  const data=smoothPointData(pt,key);
   if(data._categoryKey)throw Error('此处是类别刻度，请在固定点标注阶段编辑该位置');
   return {...data,_curvePosition:undefined};
 }
 function editSmoothFreePoint(index,pt){
-  const row=p.rows[index],draft={...row,...smoothFreeData(pt)};
+  const row=p.rows[index],draft={...row,...smoothFreeData(pt,identity(row))};
   if(draft._curveRawPosition===row._curveRawPosition)draft._curvePosition=row._curvePosition;
   const rows=p.rows.map(entry=>entry===row?draft:entry);
   const projection=projectSmoothSamplePositions(p,rows);
@@ -604,7 +609,7 @@ function recordSmoothPoint(raw,insert=false){
 function recordDiscreteSmoothPoint(raw,target,axis){
   const pt=bounded(raw),numeric=otherAxis(axis);
   if(freeSmoothPhase(p)){
-    const data=smoothFreeData(pt),row={...data,series:seriesName(p,target.series),_seriesKey:target.series};
+    const data=smoothFreeData(pt,target.series),row={...data,series:seriesName(p,target.series),_seriesKey:target.series};
     const projection=projectSmoothSamplePositions(p,[...p.rows,row]);
     change(()=>{
       applySmoothSamplePositions(projection);
@@ -613,14 +618,14 @@ function recordDiscreteSmoothPoint(raw,target,axis){
     });
     return;
   }
-  calibrated();
+  calibrated(false,target.series);
   const anchor=smoothAnchorProfile(p).find(item=>item.category.key===target.category);
   if(!anchor)throw Error('请选择待标注的类别');
   const index=targetIndex(target);
   if(smoothTargetSkipped(p,target))throw Error('请先取消跳过该目标，再标注固定点');
   if(finite(p.rows[index]?.[numeric]))throw Error('该系列在此类别已有固定点，请前往待标目标或编辑记录');
   pt[axis]=anchor.pixel;
-  const value=measureProjectAxis(p,numeric,pt[numeric]);
+  const value=measureProjectAxis(p,numericChannelAxis(p,numeric,target.series),pt[numeric]);
   const evidence={pixel:pt,role:'observation',source:'pixel_measurement'};
   change(()=>{
     if(index<0)appendSmoothSample({[axis]:anchor.category.name,[numeric]:value,
@@ -681,7 +686,10 @@ function editSmoothTarget(index,object,key){
     if(target.category&&p.rows.some((entry,i)=>i!==index&&entry._categoryKey===target.category&&identity(entry)===target.series))
       throw Error('该类别和系列已有固定点');
     applySmoothSamplePositions(projectSmoothSamplePositions(p,p.rows.map(entry=>entry===row?draft:entry)));
+    const beforeAxis=measurementAxis(p,identity(row));
     Object.assign(row,draft);
+    if(object==='series'&&hasSeriesAxes(p)&&beforeAxis!==measurementAxis(p,identity(row)))
+      remeasureSeriesY(index,measurementAxis(p,identity(row)));
     if(object==='category'&&p.evidence?.[index]?.pixel)delete p.evidence[index].pixel;
     if(target.category&&p.smoothSkipped)delete p.smoothSkipped[smoothTargetKey(target)];
   });

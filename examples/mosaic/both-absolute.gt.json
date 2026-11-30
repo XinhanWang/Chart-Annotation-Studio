@@ -1,0 +1,53 @@
+{
+  "data": {
+    "values": [
+      {
+        "category": "A",
+        "category_value": 25,
+        "series": "S2",
+        "value": 12.123456789
+      },
+      {
+        "category": "A",
+        "category_value": 25,
+        "series": "S1",
+        "value": 12.876543211
+      },
+      {
+        "category": "B",
+        "category_value": 75,
+        "series": "S3",
+        "value": 75
+      }
+    ]
+  },
+  "mark": {
+    "type": "rect"
+  },
+  "encoding": {
+    "x": {
+      "field": "category_value",
+      "type": "quantitative"
+    },
+    "y": {
+      "field": "value",
+      "type": "quantitative"
+    },
+    "color": {
+      "field": "series",
+      "type": "nominal",
+      "sort": null
+    }
+  },
+  "usermeta": {
+    "chartType": "mosaic",
+    "table_export": {
+      "tables": [
+        {
+          "id": "data",
+          "path": "/data/values"
+        }
+      ]
+    }
+  }
+}

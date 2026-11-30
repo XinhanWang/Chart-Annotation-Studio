@@ -22,6 +22,14 @@ Browser-based scientific chart annotation with original-pixel calibration, inter
 
 缩放、平移和临时隐藏只影响当前视图。画布工具栏的「快捷键」也可随时查看这些操作。
 
+### 马赛克图
+
+横向和纵向分组马赛克图支持两级绝对值、手填百分比和自动比例测量。每组可有不同的二级类别和顺序。见[马赛克图标注、GT 规范与示例](docs/mosaic-annotation.md)。
+
+### 森林图
+
+选择「森林图」后可标注普通、合并效应、分组和多系列森林图。只校准 X 轴，通过三点录入中心和上下限，可补充参考线、明确权重及截断端点。见[森林图标注、GT 规范与四类示例](docs/forest-annotation.md)。
+
 ### 热力图
 
 选择「热力图」标注离散矩阵、连续二维分箱及两种混合方向。支持粘贴矩阵、共享像素边界及人工色标校准。见 [热力图标注说明](docs/heatmap-annotation.md)。
@@ -29,6 +37,8 @@ Browser-based scientific chart annotation with original-pixel calibration, inter
 ### 柱线复合图
 
 图表大类新增「柱线复合图」，在原系列列表为每个系列选择柱或线；共享类别轴，可使用共享 Y 轴或分别校准左 Y（柱）、右 Y（折线）。复用原有取点、表格、误差棒、拖动、微调、撤销、工程和人工核对导出。GT 使用 `series_role` 区分角色，支持生成器已有复合 GT 导入，误差棒统一为原生 `errorbar`。使用方式、数据结构及边界见 [复合图标注说明](docs/composite-annotations.md)。
+
+多系列折线、平滑曲线和散点可按系列分配左右 Y 轴，共享 X 轴，分别校准与导出。详见[双 Y 轴标注与 GT](docs/dual-y-annotations.md)。
 
 打开 `index.html` 即可离线使用，无需安装依赖。原图、标注和草稿保存在当前浏览器中；工具不会上传原图。浏览器草稿不代替工程备份，切换浏览器或清除站点数据前请先备份工作区。
 

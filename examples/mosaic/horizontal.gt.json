@@ -1,0 +1,73 @@
+{
+  "title": "Estimated composition by group",
+  "data": {
+    "values": [
+      {
+        "category": "A",
+        "category_value": 300,
+        "series": "S1",
+        "value": 0.6,
+        "absolute_value": 180
+      },
+      {
+        "category": "A",
+        "category_value": 300,
+        "series": "S2",
+        "value": 0.4,
+        "absolute_value": 120
+      },
+      {
+        "category": "B",
+        "category_value": 200,
+        "series": "S2",
+        "value": 0.25,
+        "absolute_value": 50
+      },
+      {
+        "category": "B",
+        "category_value": 200,
+        "series": "S1",
+        "value": 0.75,
+        "absolute_value": 150
+      },
+      {
+        "category": "C",
+        "category_value": 100,
+        "series": "S3",
+        "value": 1
+      }
+    ]
+  },
+  "mark": {
+    "type": "rect"
+  },
+  "encoding": {
+    "x": {
+      "field": "value",
+      "type": "quantitative",
+      "axis": {
+        "format": ".4~p"
+      }
+    },
+    "y": {
+      "field": "category_value",
+      "type": "quantitative"
+    },
+    "color": {
+      "field": "series",
+      "type": "nominal",
+      "sort": null
+    }
+  },
+  "usermeta": {
+    "chartType": "mosaic",
+    "table_export": {
+      "tables": [
+        {
+          "id": "data",
+          "path": "/data/values"
+        }
+      ]
+    }
+  }
+}

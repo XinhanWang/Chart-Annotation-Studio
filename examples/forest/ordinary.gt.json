@@ -1,0 +1,61 @@
+{
+  "data": {
+    "values": [
+      {
+        "category": "Factor A",
+        "value": 0.35,
+        "lower": 0.1,
+        "upper": 0.6
+      },
+      {
+        "category": "Factor B",
+        "value": -0.2,
+        "lower": -0.5,
+        "upper": 0.1
+      }
+    ]
+  },
+  "encoding": {
+    "x": {
+      "field": "value",
+      "type": "quantitative"
+    },
+    "y": {
+      "field": "category",
+      "type": "nominal",
+      "sort": null
+    }
+  },
+  "layer": [
+    {
+      "mark": {
+        "type": "point"
+      }
+    },
+    {
+      "mark": {
+        "type": "errorbar"
+      },
+      "encoding": {
+        "x": {
+          "field": "lower",
+          "type": "quantitative"
+        },
+        "x2": {
+          "field": "upper"
+        }
+      }
+    }
+  ],
+  "usermeta": {
+    "chartType": "forest",
+    "table_export": {
+      "tables": [
+        {
+          "id": "data",
+          "path": "/data/values"
+        }
+      ]
+    }
+  }
+}
