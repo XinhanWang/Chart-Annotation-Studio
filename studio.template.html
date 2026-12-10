@@ -401,7 +401,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 </main><input type="file" id="projectInput" accept=".json" hidden><input type="file" id="specInput" accept=".json" hidden><input type="file" id="aiSingleInput" accept=".json" hidden><input type="file" id="aiBatchInput" accept=".json" multiple hidden>
 <dialog id="aiDialog" class="ai-dialog">
 <h2>AI 图表预标注与提示词</h2>
-<p class="muted">导入大模型输出的中间预标注 JSON，自动恢复坐标校准、像素证据叠加与数据表。原图已印有数值标签的字段保留精确值；未印数值的字段由平台按校准点自动换算。所有 AI 预标注结果默认处于<strong>未核对</strong>状态，必须经人工核验后才可作为最终 GT 导出。</p>
+<p class="muted">导入大模型输出的中间预标注 JSON，自动恢复坐标校准、像素证据叠加与数据表。原图已印有数值标签的字段保留精确值；未印数值的字段由平台按校准点自动换算。<strong>建议使用智能体 AI 工具（Agent）结合原图与结果校验反复迭代优化生成，相比只看一次的普通聊天 AI，标注效果会准确很多。</strong>所有 AI 预标注结果默认处于<strong>未核对</strong>状态，必须经人工核验后才可作为最终 GT 导出。</p>
 <div class="ai-dialog-actions">
 <button type="button" id="aiImportSingleBtn" class="primary">导入当前图预标注 (.json)</button>
 <button type="button" id="aiImportBatchBtn">批量导入预标注（按文件名匹配队列）</button>

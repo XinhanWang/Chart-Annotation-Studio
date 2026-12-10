@@ -155,6 +155,52 @@ const afterUnsup = await page.evaluate(() => ({
 assert.equal(afterUnsup.reviewed, false, 'unsupported chart must reset reviewed to false');
 assert(afterUnsup.banner.includes('不支持此图表'), 'unsupported banner must be shown');
 
+// 8. Smooth curve canvas rendering + Ctrl+Z deletes selected point on line_smooth_1 (and second Ctrl+Z undoes)
+const aiIntroText = await page.textContent('#aiDialog > p.muted');
+assert(aiIntroText.includes('智能体'), 'AI dialog hint should recommend Agentic AI tools');
+
+await page.click('#aiPreannotateBtn');
+await page.waitForSelector('#aiDialog[open]');
+const detailsOpen2 = await page.evaluate(() => document.querySelector('#aiDialog details')?.open);
+if (!detailsOpen2) await page.click('#aiDialog details summary');
+await page.fill('#aiPasteInput', JSON.stringify({
+  format: 'chart-studio-preannotation',
+  version: 1,
+  coord_space: 'norm1000',
+  supported: true,
+  kind: 'line_smooth_1',
+  axes: {
+    x: { type: 'linear', p1: [100, 900], v1: 0, p2: [900, 900], v2: 10 },
+    y: { type: 'linear', p1: [100, 900], v1: 0, p2: [100, 100], v2: 100 }
+  },
+  series: [{ name: 'Curve' }],
+  data: [
+    { series: 'Curve', px: [200, 800], role: 'curve_sample' },
+    { series: 'Curve', px: [500, 200], role: 'curve_sample' },
+    { series: 'Curve', px: [800, 800], role: 'curve_sample' }
+  ]
+}));
+await page.click('#aiApplyPasteBtn');
+await page.waitForTimeout(400);
+
+// Click row 1 in table to select point #2, then press Ctrl+Z -> deletes selected point!
+await page.click('#tableBody tr:nth-child(2)');
+await page.locator('#canvas').focus();
+await page.keyboard.press('Control+z');
+await page.waitForTimeout(250);
+const afterCtrlZDelete = await page.evaluate(() => ({
+  rows: window.chartStudio.snapshot().project.rows.length,
+  selected: window.chartStudio.snapshot().selected
+}));
+assert.equal(afterCtrlZDelete.rows, 2, 'Ctrl+Z with selected point on smooth curve must delete that point');
+assert.equal(afterCtrlZDelete.selected, -1, 'selection should clear after deletion');
+
+// Pressing Ctrl+Z again (with nothing selected) undoes the deletion
+await page.keyboard.press('Control+z');
+await page.waitForTimeout(250);
+const afterCtrlZUndo = await page.evaluate(() => window.chartStudio.snapshot().project.rows.length);
+assert.equal(afterCtrlZUndo, 3, 'second Ctrl+Z with no selection must undo the deletion');
+
 assert.deepEqual(pageErrors, [], 'zero uncaught page errors');
 await browser.close();
-console.log('AI pre-annotation browser E2E tests passed (7/7 checks).');
+console.log('AI pre-annotation browser E2E tests passed (8/8 checks).');

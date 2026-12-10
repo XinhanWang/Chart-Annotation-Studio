@@ -5102,6 +5102,44 @@ function drawPieAngles(mark){
   ctx.restore();
 }
 function pointPixel(r,e){if(e?.pixel)return e.pixel;return null;}
+function traceSmoothCanvasPath(ctx,points,vertical=false){
+  const n=points.length;
+  if(n<2)return;
+  ctx.moveTo(points[0].x,points[0].y);
+  if(n===2){ctx.lineTo(points[1].x,points[1].y);return;}
+  const u=vertical?'y':'x',v=vertical?'x':'y';
+  let inc=true,dec=true;
+  for(let i=0;i<n-1;i++){
+    const du=points[i+1][u]-points[i][u];
+    if(du<=1e-6)inc=false;
+    if(du>=-1e-6)dec=false;
+  }
+  if(inc||dec){
+    const s=Array(n-1),t=Array(n).fill(0);
+    for(let i=0;i<n-1;i++)s[i]=(points[i+1][v]-points[i][v])/(points[i+1][u]-points[i][u]);
+    for(let i=1;i<n-1;i++){
+      if(s[i-1]*s[i]>0){
+        const d0=Math.abs(points[i][u]-points[i-1][u]),d1=Math.abs(points[i+1][u]-points[i][u]);
+        const w1=2*d1+d0,w2=d1+2*d0;
+        t[i]=(w1+w2)/(w1/s[i-1]+w2/s[i]);
+      }
+    }
+    const clampSlope=(val,sec)=>val*sec<=0?0:(Math.abs(val)>3*Math.abs(sec)?3*sec:val);
+    t[0]=clampSlope((3*s[0]-t[1])/2,s[0]);
+    t[n-1]=clampSlope((3*s[n-2]-t[n-2])/2,s[n-2]);
+    for(let i=0;i<n-1;i++){
+      const p0=points[i],p1=points[i+1],du=(p1[u]-p0[u])/3;
+      const c1={[u]:p0[u]+du,[v]:p0[v]+du*t[i]};
+      const c2={[u]:p1[u]-du,[v]:p1[v]-du*t[i+1]};
+      ctx.bezierCurveTo(c1.x,c1.y,c2.x,c2.y,p1.x,p1.y);
+    }
+    return;
+  }
+  for(let i=0;i<n-1;i++){
+    const p0=points[Math.max(0,i-1)],p1=points[i],p2=points[i+1],p3=points[Math.min(n-1,i+2)];
+    ctx.bezierCurveTo(p1.x+(p2.x-p0.x)/6,p1.y+(p2.y-p0.y)/6,p2.x-(p3.x-p1.x)/6,p2.y-(p3.y-p1.y)/6,p2.x,p2.y);
+  }
+}
 function draw(){projectionInfo=null;if(!image){canvas.width=0;canvas.height=0;return;}const dpr=window.devicePixelRatio||1;canvas.width=Math.round(image.width*zoom*dpr);canvas.height=Math.round(image.height*zoom*dpr);canvas.style.width=image.width*zoom+'px';canvas.style.height=image.height*zoom+'px';ctx.setTransform(zoom*dpr,0,0,zoom*dpr,0,0);ctx.drawImage(image,0,0);$('zoomText').textContent=Math.round(zoom*100)+'%';if(hideAnnotations)return;if(isHeatmap(p)||isRadar(p))drawMagnifier(hover,!!hover&&assist().magnify);if(!$('overlay').checked){drawGuides();return;}
 const mark=(pt,color,text,ring=false)=>{if(!pt||!Number.isFinite(pt.x)||!Number.isFinite(pt.y))return;ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=1.5/zoom;ctx.beginPath();ctx.arc(pt.x,pt.y,(ring?7:4)/zoom,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.moveTo(pt.x-8/zoom,pt.y);ctx.lineTo(pt.x+8/zoom,pt.y);ctx.moveTo(pt.x,pt.y-8/zoom);ctx.lineTo(pt.x,pt.y+8/zoom);ctx.stroke();ctx.font=`${11/zoom}px monospace`;ctx.fillText(text,pt.x+9/zoom,pt.y-7/zoom);};
 if(isMosaic(p)){drawMosaic(mark);drawGuides();return;}
@@ -5113,7 +5151,7 @@ if(isForest(p))p.forest.references.forEach((r,i)=>mark(r.pixel,'#64748b','R'+(i+
 if(isHistogramStack(p))drawHistogramRun(mark);
 if(extendedStack(p))drawStackEntry(mark);
 else if(isPercentStack(p))drawPercentStackHeights(mark);
-if($('connect').checked&&(p.kind.startsWith('line')||isComposite(p)))for(const s of p.series.filter(s=>!isComposite(p)||s.role==='line')){const pts=p.rows.map((r,i)=>({r,e:p.evidence?.[i]})).filter(v=>identity(v.r)===s.key&&v.e?.pixel).sort((a,b)=>discreteSmooth(p)||smoothTimeAxis(p)?smoothRowPosition(p,a.r)-smoothRowPosition(p,b.r):(a.r.path_order??0)-(b.r.path_order??0));ctx.beginPath();pts.forEach((v,i)=>{const q=v.e.pixel;ctx[i?'lineTo':'moveTo'](q.x,q.y)});ctx.strokeStyle=s.color||'#06a77d';ctx.lineWidth=1.5/zoom;ctx.stroke();}
+if($('connect').checked&&(p.kind.startsWith('line')||isComposite(p)))for(const s of p.series.filter(s=>!isComposite(p)||s.role==='line')){const smooth=isSmoothLine(p),vertical=smooth&&(smoothTimeAxis(p)==='y'||nominalType(p.yType)),hasPath=p.rows.some(r=>finite(r.path_order));const pts=p.rows.map((r,i)=>({r,e:p.evidence?.[i]})).filter(v=>identity(v.r)===s.key&&v.e?.pixel).sort((a,b)=>discreteSmooth(p)||smoothTimeAxis(p)?smoothRowPosition(p,a.r)-smoothRowPosition(p,b.r):hasPath?(a.r.path_order??0)-(b.r.path_order??0):smooth?(vertical?a.e.pixel.y-b.e.pixel.y:a.e.pixel.x-b.e.pixel.x):0);ctx.beginPath();if(smooth)traceSmoothCanvasPath(ctx,pts.map(v=>v.e.pixel),vertical);else pts.forEach((v,i)=>{const q=v.e.pixel;ctx[i?'lineTo':'moveTo'](q.x,q.y)});ctx.strokeStyle=s.color||'#06a77d';ctx.lineWidth=1.5/zoom;ctx.stroke();}
 if(!extendedStack(p))p.rows.forEach((r,i)=>{const e=p.evidence?.[i];if(isBox(p)){for(const k of handleKeys(i))mark(e[k],i===selected&&k===selectedHandle?'#007bea':'#e85b35',`${i+1}:${boxHandleField(k)==='outliers'?'o'+(+k.match(/\d+/)[0]+1):boxHandleField(k)}`,i===selected&&k===selectedHandle);return;}const color=p.series.find(s=>s.key===identity(r))?.color||'#e85b35';if(isHistogram(p)){
   for(const k of handleKeys(i))mark(e?.[k],color,`${i+1}: ${histogramHandleLabels[k]}`,i===selected&&k===selectedHandle);
   return;
@@ -5957,9 +5995,14 @@ document.addEventListener('keydown',e=>{
   const inRecords=!!e.target.closest?.('.table-section,.measure-bar,.assist-panel');
   let handled=false;
   if((e.ctrlKey||e.metaKey)&&!e.altKey&&key==='z'){
-    const current=scope==='canvas'?canvasHistoryScope():scope;
-    navigateHistory(current,e.shiftKey);
-    handled=true;
+    if(!e.shiftKey&&(inCanvas||inRecords)&&(p.kind.startsWith('scatter')||p.kind.startsWith('line'))&&selected>=0&&p.rows[selected]){
+      $('deleteRow').click();
+      handled=true;
+    }else{
+      const current=scope==='canvas'?canvasHistoryScope():scope;
+      navigateHistory(current,e.shiftKey);
+      handled=true;
+    }
   }else if(arrow&&inCanvas&&(e.ctrlKey||e.altKey||e.shiftKey)&&!e.metaKey){
     handled=nudgeSelectedPoint(e.key,e.altKey?0.1:e.shiftKey?10:1);
   }else if(!e.altKey&&!e.ctrlKey&&!e.metaKey){

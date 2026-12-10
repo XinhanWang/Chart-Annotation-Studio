@@ -42,7 +42,7 @@ const errorsOf = proj => JSON.parse(JSON.stringify(validate(proj).filter(i => i.
 // 1. Prompt embedded in offline HTML
 assert(typeof AI_PREANNOTATION_PROMPT === 'string' && AI_PREANNOTATION_PROMPT.length > 1000, 'prompt should be embedded');
 assert(AI_PREANNOTATION_PROMPT.includes('norm1000'), 'prompt should specify norm1000');
-assert(AI_PREANNOTATION_PROMPT.includes('50'), 'prompt should specify max 50 points per smooth curve');
+assert(AI_PREANNOTATION_PROMPT.includes('100'), 'prompt should specify max 100 points per smooth curve');
 assert(AI_PREANNOTATION_PROMPT.includes('supported'), 'prompt should specify unsupported handling');
 
 // 2. JSON parsing & batch normalization
