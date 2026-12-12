@@ -1,0 +1,57 @@
+{
+  "data": {
+    "values": [
+      {
+        "category": "A",
+        "value": 12.5,
+        "series": "Renamed"
+      },
+      {
+        "category": "B",
+        "value": 37.5,
+        "series": "Renamed"
+      },
+      {
+        "category": "C",
+        "value": 120,
+        "series": "Outer"
+      },
+      {
+        "category": "B",
+        "value": 120,
+        "series": "Outer"
+      }
+    ]
+  },
+  "title": "Two-ring amounts",
+  "mark": {
+    "type": "arc"
+  },
+  "encoding": {
+    "theta": {
+      "field": "value",
+      "type": "quantitative",
+      "stack": "normalize",
+      "title": "Amount (units)"
+    },
+    "radius": {
+      "field": "series",
+      "type": "nominal",
+      "sort": null
+    },
+    "color": {
+      "field": "category",
+      "type": "nominal"
+    }
+  },
+  "usermeta": {
+    "table_export": {
+      "tables": [
+        {
+          "id": "data",
+          "path": "/data/values"
+        }
+      ]
+    }
+  }
+}

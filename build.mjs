@@ -10,7 +10,7 @@ const pin=JSON.parse(await read('vendor/vega-lite-table-export.lock.json'));
 if(createHash('sha256').update(exporter).digest('hex')!==pin.sha256)throw Error('Table exporter checksum differs from the pinned build');
 html=html.replace('<script src="./vendor/vega-lite-table-export.js"></script>',()=>'<script>'+exporter.replace(/<\/script/gi,'<\\/script')+'</script>');
 const promptText=(await read('prompts/chart-preannotation-prompt.md')).replaceAll('\r\n','\n');
-const app=(await Promise.all(['radar.js','radar-tools.js','smooth.js','bubble.js','forest.js','forest-tools.js','stack-entry.js','mosaic.js','mosaic-tools.js','ai-preannotation.js','studio.js'].map(read))).join('\n').replaceAll('\r\n','\n').replace('__AI_PREANNOTATION_PROMPT__',()=>JSON.stringify(promptText));
+const app=(await Promise.all(['radar.js','radar-tools.js','smooth.js','color-calibration.js','bubble-layout.js','bubble.js','forest.js','forest-tools.js','stack-entry.js','mosaic.js','mosaic-tools.js','ai-preannotation.js','studio.js'].map(read))).join('\n').replaceAll('\r\n','\n').replace('__AI_PREANNOTATION_PROMPT__',()=>JSON.stringify(promptText));
 html=html.replace('<script type="module" src="./studio.js"></script>',()=>'<script type="module">'+app.replace(/<\/script/gi,'<\\/script')+'</script>');
 await writeFile(new URL('index.html',import.meta.url),html);
 console.log(`Built offline index.html (${Buffer.byteLength(html)} bytes)`);

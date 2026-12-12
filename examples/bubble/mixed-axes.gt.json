@@ -1,0 +1,53 @@
+{
+  "data": {
+    "values": [
+      {
+        "x": 1,
+        "y": "A",
+        "size": 12,
+        "series": "Early"
+      },
+      {
+        "x": 3,
+        "y": "B",
+        "size": 30,
+        "series": "Late"
+      }
+    ]
+  },
+  "mark": {
+    "type": "point"
+  },
+  "encoding": {
+    "x": {
+      "field": "x",
+      "type": "quantitative",
+      "title": "Rate"
+    },
+    "y": {
+      "field": "y",
+      "type": "nominal",
+      "sort": null
+    },
+    "color": {
+      "field": "series",
+      "type": "nominal",
+      "sort": null
+    },
+    "size": {
+      "field": "size",
+      "type": "quantitative",
+      "title": "Count"
+    }
+  },
+  "usermeta": {
+    "table_export": {
+      "tables": [
+        {
+          "id": "data",
+          "path": "/data/values"
+        }
+      ]
+    }
+  }
+}

@@ -2,7 +2,7 @@
 
 Chart-Annotation-Studio 新增了 **AI 图表预标注** 能力，支持「**多模态大模型预标注 → 平台导入恢复状态 → 人工核验与交互修正 → 导出 Compact Vega-Lite GT**」的半自动标注流程。
 
-所有既有人工标注交互、离线单文件 `index.html` 运行能力以及 Compact Vega-Lite GT 规范均保持完全不变。
+平台沿用上游 `chart-studio-preannotation` v1 导入流程和离线单文件 `index.html`。模型提示词和导入器同时支持本地扩展，继续使用各类型现有的 Compact Vega-Lite GT。
 
 ---
 
@@ -52,8 +52,21 @@ Chart-Annotation-Studio 新增了 **AI 图表预标注** 能力，支持「**多
 ## 3. 中间 JSON 格式（`chart-studio-preannotation` v1）
 
 - 坐标空间默认 `"coord_space": "norm1000"`（`[0, 1000]` 归一化坐标，左上角 `[0, 0]`，右下角 `[1000, 1000]`），同时兼容 `"pixel"` 原图像素坐标和 `"norm1"`（`[0, 1]`）。
-- 支持平台全部 40+ 图表类型：`barv_*` / `barh_*`（含 `*_error`、堆叠、百分比堆叠、无轴比例堆叠）、`barline_n`、`line_*` / `line_smooth_*`（含双 Y 轴与时间轴）、`scatter_*` / `scatter_bubble_*`、`area_*`、`histogram_*`、`heatmap_*`（支持印刷矩阵与色标自动采样）、`pie`（支持印刷数值与圆心+分界线角度测量）、`boxplot_*`、`radar_*` / `polar_bar_*`、`forest_*`、`mosaic_*`。
+- 上游的柱图、柱线复合图、折线、散点、面积图、直方图、连续数值热力图、单环饼图、箱线图、雷达图、森林图和马赛克图继续使用原有 v1 字段。旧版气泡类型 `scatter_bubble_1` 和 `scatter_bubble_n` 仍可导入，平台将其迁移到 `bubble_qq`。
 - 完整字段说明与示例见 [`prompts/chart-preannotation-prompt.md`](../prompts/chart-preannotation-prompt.md)。
+
+### 本地扩展的预标注类型
+
+| 类型 | 导入与人工核验 |
+| --- | --- |
+| 多环饼图 `pie_multi_ring` | `pie.rings` 指定由内到外的环序，`absent_categories` 标明确认空缺。原图值优先，其余根据共享圆心和本环分界线计算。绝对数值计算需要本环已知总量，完整单扇区环无需边界。 |
+| 气泡图 `bubble_qq`、`bubble_nq`、`bubble_nn`、`bubble_n` | 还原横纵布局、完整类别顺序、重名位置和系列身份。支持手填大小、参考圆校准和相对面积。连续颜色可输入数值或在原图已载入时按色条和参考点取样。 |
+| 二元状态矩阵 `heatmap_binary` | 用数字 `0` 和 `1` 标注。显式缺测用 `null`，结构空白可省略，重复标签通过零基行列位置区分。 |
+| 离散状态矩阵 `heatmap_state` | 保留文字与数字状态的类型，可提供状态列表和等级顺序。行列域包含没有数据的原图位置。 |
+
+多环饼图完整保留原图零值，分界点只对应有角度的扇区。气泡图的系列名称和索引同时出现时须指向同一系列。相对面积按气泡半径和绘图区计算，也可读取已归一化的 `size_relative`。误填的真实大小 `size` 会触发提示。二元状态兼容字符串 `"0"`、`"1"`，导入时转为数字。其他无效二元格值会阻止该图导入并提示行列。
+
+预标注可供人工核对，像素证据和校准参数随工程保存。单张、批量导入均使用同一套解析规则。连续颜色自动取样需要载入原图，色差或匹配歧义会留待复核。预标注按钮用于获取提示词及导入 JSON，模型由标注人员在平台外运行。
 
 ---
 

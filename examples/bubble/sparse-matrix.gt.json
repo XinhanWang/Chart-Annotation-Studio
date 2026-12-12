@@ -1,0 +1,64 @@
+{
+  "data": {
+    "values": [
+      {
+        "x": "A",
+        "x_id": "X1",
+        "y": "Low",
+        "size": 5
+      },
+      {
+        "x": "A",
+        "x_id": "X2",
+        "y": "High",
+        "size": 7
+      },
+      {
+        "x": "A",
+        "x_id": "X1",
+        "y": "Low",
+        "size": 10
+      }
+    ]
+  },
+  "mark": {
+    "type": "point"
+  },
+  "encoding": {
+    "x": {
+      "field": "x_id",
+      "type": "nominal",
+      "sort": null,
+      "scale": {
+        "domain": [
+          "X1",
+          "X2",
+          "Unused"
+        ]
+      }
+    },
+    "y": {
+      "field": "y",
+      "type": "nominal",
+      "sort": [
+        "High",
+        "Low"
+      ]
+    },
+    "size": {
+      "field": "size",
+      "type": "quantitative",
+      "title": "Count"
+    }
+  },
+  "usermeta": {
+    "table_export": {
+      "tables": [
+        {
+          "id": "data",
+          "path": "/data/values"
+        }
+      ]
+    }
+  }
+}

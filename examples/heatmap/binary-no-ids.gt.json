@@ -1,0 +1,57 @@
+{
+  "data": {
+    "values": [
+      {
+        "x": "基因A",
+        "y": "2015",
+        "value": 1
+      },
+      {
+        "x": "基因B",
+        "y": "2015",
+        "value": 0
+      },
+      {
+        "x": "基因A",
+        "y": "2016",
+        "value": 0
+      },
+      {
+        "x": "基因B",
+        "y": "2016",
+        "value": 1
+      }
+    ]
+  },
+  "mark": {
+    "type": "rect"
+  },
+  "encoding": {
+    "x": {
+      "field": "x",
+      "type": "nominal",
+      "sort": null
+    },
+    "y": {
+      "field": "y",
+      "type": "nominal",
+      "sort": null,
+      "title": "Time"
+    },
+    "color": {
+      "field": "value",
+      "type": "nominal",
+      "sort": null
+    }
+  },
+  "usermeta": {
+    "table_export": {
+      "tables": [
+        {
+          "id": "data",
+          "path": "/data/values"
+        }
+      ]
+    }
+  }
+}
