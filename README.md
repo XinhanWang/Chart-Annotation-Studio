@@ -4,6 +4,10 @@ Browser-based scientific chart annotation with original-pixel calibration, inter
 
 ## 使用
 
+### AI 预标注
+
+页面顶部的「AI 预标注」提供可复制的 v1 提示词，以及按原图单张或批量导入的入口。提示词和导入器已支持多环饼图、四种气泡图、二元状态矩阵与离散状态矩阵。详见 [AI 预标注流程和支持类型](docs/ai-preannotation.md)。
+
 ### 公共撤销与快捷键
 
 画布工具栏分别提供「撤销／重做校准」和「撤销／重做取点」。数据历史为空时会停止撤销。堆叠起点和其他尚未完成一条记录的取点也可撤销。重新校准会保留记录与原始像素证据，按新校准重算可重新计算的观测，并清理依赖旧校准的历史。
@@ -13,7 +17,7 @@ Browser-based scientific chart annotation with original-pixel calibration, inter
 | 快捷键 | 操作 |
 | --- | --- |
 | Space + 左键拖动、Shift + 滚轮 | 临时平移、以鼠标位置为中心缩放 |
-| Ctrl/⌘ + Z、Ctrl/⌘ + Shift + Z | 撤销、重做当前操作区域 |
+| Ctrl/⌘ + Z、Ctrl/⌘ + Shift + Z | 撤销、重做当前操作区域。散点和折线在数据区有选中点时，Ctrl/⌘ + Z 删除该点，再按一次恢复。要直接撤销上次取点，可点击「撤销取点」。 |
 | Esc、Delete | 取消未完成的测量、删除选中记录 |
 | ← / →、↑ / ↓ | 切换数据记录、切换系列 |
 | Tab / Shift+Tab、Enter | 切换测量项、确认支持提交的测量 |
@@ -32,7 +36,7 @@ Browser-based scientific chart annotation with original-pixel calibration, inter
 
 ### 热力图
 
-选择「热力图」标注离散矩阵、连续二维分箱及两种混合方向。支持粘贴矩阵、共享像素边界及人工色标校准。见 [热力图标注说明](docs/heatmap-annotation.md)。
+选择「热力图」标注连续数值矩阵、二元状态矩阵或离散状态矩阵。状态矩阵支持逐格标注与批量填充，数值热力图沿用共享像素边界及色标校准。Compact GT 按轴保留必要的位置 ID。见 [热力图标注说明](docs/heatmap-annotation.md)。
 
 ### 柱线复合图
 
@@ -149,7 +153,7 @@ node tests/edges.mjs --headless
 
 ## 气泡图
 
-在散点图大类中选择单系列或多系列气泡图。校准 X/Y 后，可手填真实大小、测量两个参考气泡校准大小，或标定绘图区并测相对面积。操作及示例见 [气泡图标注与 Compact GT](docs/bubble-annotation.md)。
+在独立的「气泡图」大类选择双数值轴、单离散轴、双离散轴或单类别轴。各布局共用手填大小、参考气泡校准、相对面积和颜色编码。连续颜色可手填或从原图色条校准后自动匹配。操作和 GT 示例见 [气泡图标注与 Compact GT](docs/bubble-annotation.md)。
 
 ## 自动重名身份（1.4.0）
 
@@ -195,6 +199,19 @@ Serialize every view and layer with position channels before visual channels: `x
 统计图沿用当前 v2 工作区、稳定类别对象、项目管理、批量 ZIP 和全屏流程；不会把箱线图的预计算 `rule + bar + tick + point` 改成柱图误差棒。
 
 统计图专项测试可运行 `npm run test:statistical` 和 `npm run test:browser`。饼图角度测量浏览器测试可单独运行 `node tests/pie-angle-browser.cjs`。
+
+### 多环饼图
+
+在「饼图」大类选择「多环饼图」。从内到外批量填写至少两个环名，再批量设置共享类别。切换当前环后，可填原始数值、调整扇区顺序或标记类别为空。输入 `0` 保留原图中的零值。圆心只需定位一次。每环独立取分界线并匹配类别，完整圆环可以直接应用。绝对数值测量需要填写当前环的已知总量。手填和导入值优先，百分比舍入尾差只提示复核。
+
+以下文件由平台的「导出 GT」生成，截图为同次标注的语义预览。
+
+| 示例 | 预览核验 |
+| --- | --- |
+| [四环百分比 GT](examples/statistical/pie-multi-ring-percent.gt.json) | 带中心实心环、99.9% 和 100.1% 的原始合计、完整单扇区、缺失类别及显式零值。[预览](examples/statistical/pie-multi-ring-percent.studio.png) |
+| [双环绝对数值 GT](examples/statistical/pie-multi-ring-absolute.gt.json) | 带中心空洞，两环已知总量分别为 50 和 240，分别完整闭合。[预览](examples/statistical/pie-multi-ring-absolute.studio.png) |
+
+VS Code 的 `Chart Studio · 8795` 任务提供本地预览。远程工作区可通过「端口」面板转发 8795。
 
 ### 训练 GT 和逐表导出
 

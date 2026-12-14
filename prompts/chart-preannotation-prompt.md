@@ -33,11 +33,12 @@ Chart-Annotation-Studio **仅支持单面板（single-panel）二维科学图表
 - **堆叠柱状图**：`barv_stack`、`barh_stack`、`barv_stack_percent`、`barh_stack_percent`、`barv_stack_ratio`（无轴纵向比例堆叠）、`barh_stack_ratio`（无轴横向比例堆叠）
 - **柱线复合图**：`barline_n`（共用类别轴，系列通过 `role: "bar" | "line"` 区分，可开启 `dual_y: true`）
 - **折线图**：`line_1`、`line_n`、`line_smooth_1`（单系列平滑曲线）、`line_smooth_n`（多系列平滑曲线）；多系列折线/平滑曲线支持 `dual_y: true`。**注意：凡 X 轴或 Y 轴为时间/日期轴（`temporal`，如 `2023-01`、`2022/06`），必须使用 `line_smooth_1` 或 `line_smooth_n`，不要使用 `line_1`/`line_n`。**
-- **散点图与气泡图**：`scatter_1`、`scatter_n`（支持 `dual_y: true`）、`scatter_bubble_1`、`scatter_bubble_n`
+- **散点图**：`scatter_1`、`scatter_n`（支持 `dual_y: true`）
+- **气泡图**：`bubble_qq`（双数值轴）、`bubble_nq`（一离散一数值，支持横纵互换）、`bubble_nn`（双离散轴）、`bubble_n`（仅一条离散轴，支持横纵摆放）
 - **面积图**：`area_1`、`area_n`、`area_stack`
 - **直方图**：`histogram_v_1`、`histogram_h_1`、`histogram_v_n`、`histogram_h_n`、`histogram_v_stack`、`histogram_h_stack`
-- **热力图**：`heatmap_dd`（离散×离散）、`heatmap_cc`（连续×连续）、`heatmap_dc`（横离散纵连续）、`heatmap_cd`（横连续纵离散）
-- **饼图 / 环形图**：`pie`
+- **热力图**：`heatmap_dd`（离散×离散，颜色为连续数值）、`heatmap_cc`（连续×连续）、`heatmap_dc`（横离散纵连续）、`heatmap_cd`（横连续纵离散）、`heatmap_binary`（双离散轴二元状态）、`heatmap_state`（双离散轴多状态）
+- **饼图 / 环形图**：`pie`（单环）、`pie_multi_ring`（同圆心多环，最内层可有中心空洞）
 - **箱线图**：`boxplot_v`、`boxplot_h`
 - **雷达图与极坐标柱图**：`radar_1`、`radar_n`、`polar_bar_1`、`polar_bar_n`、`polar_bar_stack`
 - **森林图**：`forest_1`、`forest_pooled`、`forest_grouped`、`forest_n`
@@ -55,7 +56,7 @@ Chart-Annotation-Studio **仅支持单面板（single-panel）二维科学图表
 - **情况 A（原图明确印有数值标签）**：如果柱顶、堆叠段内、饼图扇区、热力图单元格、折线/散点旁、森林图表中明确印出了具体数字（如 `36%`、`42.5`、`1,250`、`0.74`）：
   - **直接读取并保留原图精确数值**写入对应数值字段（如 `"value": "36%"` 或 `"value": 42.5`），保留百分号 `%` 和原始有效位数。
   - **数值字段严格禁止填入不等号或文字字符串**（如 `"<1"`、`"~5"`）。若原图印有 `"<1"` 这类标签，请将原文放入 `"value_label": "<1"`，在 `"value"` 中填入合理的非负数值估计（如 `0.5`），并在 `"notes"` 中注明。
-  - **不要**为已有明确数值标签的字段输出像素坐标（避免平台重算覆盖精确真值）。
+  - **不要**为已有明确数值标签的字段输出专用的测量像素坐标。共用几何仍可输出，例如气泡圆心还用于测大小或取色，多环分界点还用于测量未印数值的扇区。
   - 注意：统计显著性字母/星号（如 `a`, `b`, `ab`, `*`, `**`, `ns`）**不是**数值标签，请忽略。
 - **情况 B（原图无数值标签）**：
   - **禁止**凭肉眼猜测数值并直接填数字！请省略该数值字段，**只输出坐标轴校准点 + 数据元素的精确像素位置**（如 `px`、`start_px`、`end_px`、`lower_px`、`upper_px`、`baseline_px`），由平台根据校准点自动计算高精度数值。
@@ -64,7 +65,7 @@ Chart-Annotation-Studio **仅支持单面板（single-panel）二维科学图表
 ### 3. 坐标轴校准规范（`axes`）
 - 仅校准图表所需的数值轴（纵柱/纵箱线只需 `y`；横柱/横箱线/森林图只需 `x`；折线/散点/面积/直方图按连续轴校准 `x`/`y`；双 Y 轴额外校准 `r`）。如果所有数值均已由原图数值标签直接给出且无像素测量项，可省略 `axes`。
 - 每个校准轴选择**间距尽可能远**的两个清晰刻度（如最小刻度与最大刻度），`p1`、`p2` 必须精确指向**刻度线与坐标轴主干的交点**（无边框纯网格图则指向对应网格线左端/底端端点，**切勿**指向刻度文字或留白区域！）。
-- `x_type` / `y_type` **只能**从 `"quantitative"`、`"nominal"`、`"ordinal"`、`"temporal"` 四个枚举中选择（**严禁**输出 `"categorical"` 或 `"category"`）。
+- `x_type` / `y_type` 使用 `"quantitative"`、`"nominal"`、`"ordinal"` 或 `"temporal"`（**严禁**输出 `"categorical"` 或 `"category"`）。单类别轴气泡图的缺省轴显式填 `null`。
 - 若刻度为 10 的幂次（如 `10^0, 10^1, 10^2` 或 `0.1, 1, 10, 100`），设置 `"type": "log"` 且 `v1`/`v2` 为实际正数值（如 `100` 而非 `2`）。
 - 若刻度文字带 `%`（如 `0%, 50%, 100%`），设置 `"percent": true`，`v1`/`v2` 填百分数（如 `0`、`100`）。
 
@@ -130,21 +131,29 @@ Chart-Annotation-Studio **仅支持单面板（single-panel）二维科学图表
 3. **折线图 / 平滑曲线 / 散点图**（`line_*`, `line_smooth_*`, `scatter_1`, `scatter_n`）：
    - 双连续轴：`{"series": "S1", "px": [245, 512], "role": "observation"}`（若为离散类别轴，补充 `"x": "Jan"` 或 `"y": "Group A"`；若原图印有数值标签，直接填 `"y": 12.5`）。
    - 时间轴平滑曲线：`x_type: "temporal"`，`axes.x` 中 `v1`/`v2` 为时间字符串（如 `"2020-01"`, `"2024-12"`）。
-4. **气泡图**（`scatter_bubble_1`, `scatter_bubble_n`）：
-   - 顶层加 `"bubble": {"mode": "manual|calibrated|relative", "title": "大小指标", "bounds": [[x1,y1],[x2,y2]], "references": [{"value": 10, "center": [x,y], "edge": [x,y]}]}`
-   - `data` 每项：`{"series": "S1", "px": [320, 410], "edge_px": [345, 410], "size": <仅印有数值时填>}`。
+4. **气泡图**（`bubble_qq`, `bubble_nq`, `bubble_nn`, `bubble_n`）：
+   - 指定 `x_type`、`y_type`。只校准数值轴。离散轴的 `bubble.x_categories` / `bubble.y_categories` 按左到右 / 上到下列全所有位置，包括没有气泡的位置。条目可用名称字符串，也可用 `{"name":"A","pixel":240}`，其中 `pixel` 是同一坐标系中**该轴**上的位置。若标签重名，数据行通过零基的 `x_index` / `y_index` 区分。
+   - 每个可见气泡单独一行。离散类别在 `x` / `y` 写字符串；不存在的轴省略对应的数据字段。相同位置的多个气泡均保留；空白单元格省略。
+   - `bubble.mode` 选择 `manual`（原图数值写入 `size`）、`calibrated`（输出一至两个已知大小的 `references`，每个为 `{"value":10,"center":[x,y],"edge":[x,y]}`）、`relative`（无大小数值依据时，用 `bubble.bounds` 框选实际绘图区）。测量大小时，每条记录用 `px` 标注圆心并用 `edge_px` 标注圆边，平台按面积计算。有印刷大小和值单位时保留原值；`bubble.title` 仅填写原图大小图例标题。
+   - `bubble.color.mode` 为 `none`、`series` 或 `continuous`。离散系列用顶层 `series` 和数据行的 `series`，重名用零基 `series_index`。连续颜色优先填写原图明确数值 `color`；需要从原图采样时，提供 `bubble.color` 的 `bounds`（完整渐变色条内部的两角）、`anchors`（至少两个明确数值位置，如 `[{"px":[840,720],"value":1},{"px":[840,300],"value":10}]`）和各气泡的 `px`。比例尺 `type` 默认 `linear`，只有原图色标确认为对数时才填 `log`；标题含 log 字样不能作为判断依据。色标标题用 `bubble.color.title`。
+   - 单类别轴手填示例：`{"kind":"bubble_n","x_type":null,"y_type":"nominal","bubble":{"mode":"manual","y_categories":["Gene A","Gene B"],"color":{"mode":"continuous","title":"Score"}},"data":[{"y":"Gene A","size":25,"color":1.8}]}`。
+   - 相对面积模式只提供几何测量依据，省略真实大小 `size`。同时填写系列名称和索引时，两者须指向同一系列。
 5. **面积图**（`area_1`, `area_n`, `area_stack`）：
    - `data` 每项：`{"series": "S1", "category": <仅离散X时>, "upper_px": [250, 320], "baseline_px": [250, 880]}`（印有数值时直接填 `y`/`baseline`）。
-6. **饼图 / 环形图**（`pie`）：
+6. **饼图 / 环形图**（`pie`, `pie_multi_ring`）：
    - 顶层加 `"pie": {"value_mode": "percent|absolute", "value_title": "", "donut": false, "center_px": [500, 500], "boundaries_px": [[500, 120], [820, 640], [180, 640]]}`（仅无数值标签时需 `center_px` 和顺时针 `boundaries_px`）。
    - `data` 每项：`{"category": "Slice A", "value": "35%"}`（无数值标签时省略 `value`，与 `boundaries_px` 顺时针一一对应）。
+   - 多环图共用一个 `pie.center_px` 和顶层 `categories`。用 `pie.rings` 按内到外列出至少两个唯一环名，每环为 `{"name":"2024","absent_categories":["C"]}`，可附本环已知绝对总量 `total` 和本环顺时针的 `boundaries_px`。在 `data` 为实际存在的扇区逐条写 `series`（环名）、`category`，按环分组、环内按分界点起始顺序。未能读取的扇区保留记录并省略 `value`；确认不存在的类别明确列入该环的 `absent_categories`。有明确原图值的扇区直接填 `value`，零值需保留。每环独立测量；只有一个有效类别的整环无需分界点。绝对值模式下，若某环没有已知总量，保留未读扇区待人工补量。类别图例标题可填 `pie.color_title`。
+   - 多环饼图的零值保留在数据行，分界点只按有角度的扇区顺序填写。跳过零值和空缺后只剩一个扇区时，按整环处理。
 7. **箱线图**（`boxplot_v`, `boxplot_h`）：
    - `data` 每项：`{"category": "A", "lower_px": [x,y], "q1_px": [x,y], "median_px": [x,y], "q3_px": [x,y], "upper_px": [x,y], "outliers_px": [[x,y]]}`（印有数值时直接填 `lower`/`q1`/`median`/`q3`/`upper`/`outliers`）。
 8. **直方图**（`histogram_*`）：
    - `data` 每项：`{"series": "S1", "bin_start_px": [x,y], "bin_end_px": [x,y], "value_px": [x,y]}`（堆叠直方图用 `value_start_px`、`value_end_px`；若分箱刻度明确可读也可直接填 `bin_start`、`bin_end`）。
 9. **热力图**（`heatmap_*`）：
    - 顶层加 `"heatmap_title": "色标名称"`, `"heatmap": {"x_labels": [...], "y_labels": [...], "grid_corners_px": [[x1,y1],[x2,y2]], "color_points": [{"px": [x,y], "value": 0}, {"px": [x,y], "value": 1}]}`。
-   - 若格内印有数字，直接填 `"data": {"matrix": [[0.1, 0.5], [0.8, null]]}`；无数字则留空 `data`，平台根据网格与色标自动采样！
+   - 标签列表包含全部物理位置，重名和空行空列不合并，未印标签的位置用空字符串。连续轴额外提供 `x_intervals` / `y_intervals`，或提供可靠的数值轴校准和像素边界。连续热力图支持印刷矩阵 `"data":{"matrix":[[0.1,0.5],[0.8,null]]}`，也支持基于网格与色标采样。
+   - 状态矩阵不使用连续色标取样。二元值用数字 `0` 或 `1`。多状态保留图例原始标签的类型，`"2"` 和 `2` 是不同状态；可用 `heatmap.states` 指明图例类别顺序（含图例存在但未观测的状态），只有原图状态确有等级时设置 `heatmap.state_ordinal: true`。图例标题写入 `heatmap_title`。
+   - 稀疏矩阵优先使用逐格记录，例如 `"data":[{"row":0,"col":0,"value":0},{"row":0,"col":2,"value":1},{"row":1,"col":0,"value":null}]`，`row`、`col` 从 0 开始。真实零值照录；`null` 专用于原图明确的缺测。结构性空白省略；如需标记跳过连续色标采样，可写 `{"row":1,"col":1,"omitted":true}`。稠密 `matrix` 内也可用 `{"omitted":true}` 占据结构空位，禁止用 `null` 代替。
 10. **雷达图 / 极坐标柱图**（`radar_*`, `polar_bar_*`）：
     - 顶层加 `"radar": {"center_px": [500, 500], "center_zero": true, "tick1_px": [500, 500], "tick1_val": 0, "tick2_px": [500, 150], "tick2_val": 100, "domain": [0, 100], "anchor_px": [500, 150], "percent": false}`。
     - `data` 每项：`{"category": "A", "series": "S1", "px": [500, 260]}`（印有数值则填 `"value"`）。

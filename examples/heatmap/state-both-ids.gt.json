@@ -1,0 +1,64 @@
+{
+  "data": {
+    "values": [
+      {
+        "x": "指标",
+        "x_id": "X1",
+        "y": "样本",
+        "y_id": "Y1",
+        "value": 2
+      },
+      {
+        "x": "指标",
+        "x_id": "X2",
+        "y": "样本",
+        "y_id": "Y1",
+        "value": "警告"
+      },
+      {
+        "x": "指标",
+        "x_id": "X1",
+        "y": "样本",
+        "y_id": "Y2",
+        "value": 2
+      },
+      {
+        "x": "指标",
+        "x_id": "X2",
+        "y": "样本",
+        "y_id": "Y2",
+        "value": null
+      }
+    ]
+  },
+  "mark": {
+    "type": "rect"
+  },
+  "encoding": {
+    "x": {
+      "field": "x_id",
+      "type": "ordinal",
+      "sort": null
+    },
+    "y": {
+      "field": "y_id",
+      "type": "ordinal",
+      "sort": null
+    },
+    "color": {
+      "field": "value",
+      "type": "nominal",
+      "sort": null
+    }
+  },
+  "usermeta": {
+    "table_export": {
+      "tables": [
+        {
+          "id": "data",
+          "path": "/data/values"
+        }
+      ]
+    }
+  }
+}

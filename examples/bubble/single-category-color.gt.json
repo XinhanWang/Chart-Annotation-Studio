@@ -1,0 +1,52 @@
+{
+  "title": "Enriched GO biological processes",
+  "data": {
+    "values": [
+      {
+        "y": "Gene A",
+        "size": 25,
+        "color": 1.8
+      },
+      {
+        "y": "Gene B",
+        "size": 12,
+        "color": 2.6
+      },
+      {
+        "y": "Gene C",
+        "size": 8,
+        "color": 1.2
+      }
+    ]
+  },
+  "mark": {
+    "type": "point"
+  },
+  "encoding": {
+    "y": {
+      "field": "y",
+      "type": "nominal",
+      "sort": null
+    },
+    "color": {
+      "field": "color",
+      "type": "quantitative",
+      "title": "-Log10 p value"
+    },
+    "size": {
+      "field": "size",
+      "type": "quantitative",
+      "title": "Gene count"
+    }
+  },
+  "usermeta": {
+    "table_export": {
+      "tables": [
+        {
+          "id": "data",
+          "path": "/data/values"
+        }
+      ]
+    }
+  }
+}

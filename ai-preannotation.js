@@ -296,7 +296,7 @@ function importAiPreannotation(raw, { imageWidth, imageHeight, imageElement } = 
   const wantsError = rawKind.endsWith('_error') || raw.error_bars === true ||
     (Array.isArray(raw.data) && raw.data.some(d => d && (d.lower_px || d.upper_px || present(d.lower) || present(d.upper))));
   const baseKind = rawKind.replace(/_error$/, '');
-  if (!KINDS.includes(baseKind)) {
+  if (!KINDS.includes(baseKind) && !LEGACY_BUBBLE_KINDS.includes(baseKind)) {
     throw Error(`不支持的图表类型 kind="${rawKind}"`);
   }
   let initKind = (wantsError && ['barh_1', 'barh_n', 'barv_1', 'barv_n'].includes(baseKind))
@@ -333,6 +333,8 @@ function importAiPreannotation(raw, { imageWidth, imageHeight, imageElement } = 
   // Special chart families handled cleanly with native structures
   if (isHeatmap(proj)) {
     aiImportHeatmap(proj, raw, geom, warnings, imageElement);
+  } else if (isMultiRingPie(proj)) {
+    aiImportMultiRingPie(proj, raw, geom, warnings);
   } else if (isPie(proj)) {
     aiImportPie(proj, raw, geom, warnings);
   } else if (isBox(proj)) {
@@ -346,7 +348,7 @@ function importAiPreannotation(raw, { imageWidth, imageHeight, imageElement } = 
   } else if (isHistogram(proj)) {
     aiImportHistogram(proj, raw, geom, warnings);
   } else if (isBubble(proj)) {
-    aiImportBubble(proj, raw, geom, warnings);
+    aiImportBubble(proj, raw, geom, warnings, imageElement);
   } else if (isArea(proj)) {
     aiImportArea(proj, raw, geom, warnings);
   } else if (isAxislessStack(proj)) {
@@ -858,6 +860,93 @@ function aiImportPie(proj, raw, geom, warnings) {
   }
 }
 
+function aiImportMultiRingPie(proj, raw, geom, warnings) {
+  const cfg = raw.pie || {};
+  proj.valueMode = cfg.value_mode === 'absolute' ? 'absolute' : 'percent';
+  proj.valueTitle = typeof cfg.value_title === 'string' ? cfg.value_title : '';
+  proj.pieColorTitle = typeof cfg.color_title === 'string' ? cfg.color_title : '';
+  const data = Array.isArray(raw.data) ? raw.data : [];
+  const rings = Array.isArray(cfg.rings) ? cfg.rings : unique(data.map(item => item?.series)).map(name => ({ name }));
+  const names = rings.map(ring => typeof ring?.name === 'string' ? ring.name.trim() : '');
+  if (names.length < 2 || names.some(name => !name) || unique(names).length !== names.length)
+    throw Error('多环饼图需要至少两个非空且不重名的环');
+  const byRing = new Map(names.map(name => [name, new Map()]));
+  for (const item of data) {
+    const ring = byRing.get(item?.series);
+    if (!ring || typeof item.category !== 'string' || !item.category.trim() || ring.has(item.category))
+      throw Error('多环饼图数据行须引用有效环名和类别，每环每类只允许一条记录');
+    ring.set(item.category, item);
+  }
+  aiBuildSeriesAndCategories(proj, { ...raw, series: names, data });
+  for (const item of data) aiResolveCategory(proj, item);
+  for (const ring of rings) {
+    if (ring.absent_categories !== undefined && !Array.isArray(ring.absent_categories))
+      throw Error('空缺类别需要使用名称数组');
+    for (const category of ring.absent_categories ?? []) {
+      if (typeof category !== 'string' || !category.trim()) throw Error('空缺类别需要非空文字名称');
+      aiResolveCategory(proj, { category });
+    }
+  }
+  const categories = new Map(proj.categoryObjects.map(category => [category.name, category]));
+  if (categories.size !== proj.categoryObjects.length || [...categories.keys()].some(name => !name.trim()))
+    throw Error('多环饼图的共享类别须为非空且唯一的名称');
+  const center = geom.toPoint(cfg.center_px);
+  if (center) proj.pieCenter = { center, centerMode: 'manual', centerPoints: [] };
+  proj.series.forEach((series, i) => {
+    const ring = rings[i], items = byRing.get(series.name);
+    const absent = new Set(ring.absent_categories ?? []);
+    if ([...absent].some(name => items.has(name))) throw Error(`环「${series.name}」的同一类别不能既有数据又标记为空`);
+    const total = aiParseNumber(ring.total);
+    if (proj.valueMode === 'absolute' && total.hasValue && !total.isPercent && total.value > 0)
+      proj.pieRingTotals[series.key] = total.value;
+    // Only explicitly absent categories get the absent flag. Unspecified categories remain editable.
+    const inRing = [...items.keys(), ...[...categories.keys()].filter(name => !items.has(name) && !absent.has(name))];
+    const parsedBoundaries = Array.isArray(ring.boundaries_px) ? ring.boundaries_px.map(geom.toPoint) : [];
+    const boundaries = parsedBoundaries.filter(Boolean);
+    // Keep printed zeroes in the table, but only visible sectors have boundary rays.
+    const values = new Map(inRing.map(name => [name, aiParseNumber(items.get(name)?.value)]));
+    const visible = inRing.filter(name => values.get(name).value !== 0);
+    const complete = items.size === inRing.length;
+    const aligned = complete && boundaries.length === visible.length && boundaries.length === parsedBoundaries.length;
+    const targets = aligned ? visible.map(name => categories.get(name).key) : [];
+    let sectors = [];
+    if (visible.some(name => !values.get(name).hasValue)) {
+      try {
+        if (visible.length === 1 && complete) sectors = [{ degrees: 360, value: 100 }];
+        else if (center && aligned && boundaries.length >= 2)
+          sectors = measurePieSectors(center, boundaries,
+            proj.valueMode === 'percent' && visible.every(name => !values.get(name).hasValue));
+      } catch (err) {
+        warnings.push(`环「${series.name}」角度测量失败：${err.message}`);
+      }
+    }
+    let incomplete = false;
+    const sectorIndices = new Map(visible.map((name, index) => [name, index]));
+    for (const name of [...inRing, ...absent]) {
+      const category = categories.get(name), parsed = values.get(name);
+      const index = sectorIndices.get(name);
+      const printed = parsed?.hasValue && !(proj.valueMode === 'absolute' && parsed.isPercent);
+      const sector = sectors[index], knownTotal = proj.pieRingTotals[series.key];
+      const value = printed ? parsed.value : !sector ? null : proj.valueMode === 'percent' ? sector.value :
+        knownTotal === undefined ? null : sector.degrees === 360 ? knownTotal :
+          quantizeMeasurement(sector.degrees / 360 * knownTotal, { computed: true });
+      const omitted = absent.has(name);
+      proj.rows.push({ category: name, _categoryKey: category.key, series: series.name, _seriesKey: series.key,
+        value, ...(omitted ? { _pieAbsent: true } : {}) });
+      const measured = !printed && value !== null;
+      proj.evidence.push(measured ? { role: 'observation', source: 'pie_angle_measurement',
+        ...(center && visible.length > 1 ? { pieAngle: { center, from: boundaries[index],
+          to: boundaries[(index + 1) % boundaries.length] } } : {}) } :
+        { role: 'transcribed', source: printed ? 'ai_printed_label' : 'manual_entry' });
+      if (!omitted && value === null) incomplete = true;
+    }
+    if (incomplete) {
+      if (boundaries.length) proj.pieRingDrafts[series.key] = { boundaries, targets };
+      warnings.push(`环「${series.name}」有未完成数值，请核对类别空缺、分界线${proj.valueMode === 'absolute' ? '和该环总量' : ''}`);
+    }
+  });
+}
+
 function aiImportBoxplot(proj, raw, geom, warnings) {
   aiBuildSeriesAndCategories(proj, raw);
   aiApplyAxes(proj, raw, geom, warnings);
@@ -973,13 +1062,19 @@ function aiImportHeatmap(proj, raw, geom, warnings, imageElement) {
 
   const nCols = heatmapContinuous(proj, 'x') ? Math.max(xIntervals.length, xLabels.length) : xLabels.length;
   const nRows = heatmapContinuous(proj, 'y') ? Math.max(yIntervals.length, yLabels.length) : yLabels.length;
+  checkHeatmapSize(nCols, nRows);
+  const state = heatmapState(proj);
+  if (proj.kind === 'heatmap_state') {
+    proj.heatmap.stateOrdinal = hm.state_ordinal === true;
+    proj.heatmap.states = Array.isArray(hm.states) ? unique(hm.states.filter(heatmapLabel)) : [];
+  }
 
   proj.heatmap.x = Array.from({ length: nCols }, (_, i) => heatmapContinuous(proj, 'x')
     ? { key: newKey('hx'), start: xIntervals[i]?.[0] ?? null, end: xIntervals[i]?.[1] ?? null, fromPixels: !xIntervals[i] }
-    : { key: newKey('hx'), label: String(xLabels[i] ?? `Col ${i + 1}`) });
+    : { key: newKey('hx'), label: state ? heatmapCategory(xLabels[i]) : String(xLabels[i] ?? `Col ${i + 1}`) });
   proj.heatmap.y = Array.from({ length: nRows }, (_, i) => heatmapContinuous(proj, 'y')
     ? { key: newKey('hy'), start: yIntervals[i]?.[0] ?? null, end: yIntervals[i]?.[1] ?? null, fromPixels: !yIntervals[i] }
-    : { key: newKey('hy'), label: String(yLabels[i] ?? `Row ${i + 1}`) });
+    : { key: newKey('hy'), label: state ? heatmapCategory(yLabels[i]) : String(yLabels[i] ?? `Row ${i + 1}`) });
   proj.heatmap.pixels = { x: Array(nCols + 1).fill(null), y: Array(nRows + 1).fill(null) };
 
   if (Array.isArray(hm.grid_corners_px) && hm.grid_corners_px.length === 2 && nCols > 0 && nRows > 0) {
@@ -1006,7 +1101,7 @@ function aiImportHeatmap(proj, raw, geom, warnings, imageElement) {
     }
   }
 
-  if (Array.isArray(hm.color_points)) {
+  if (!state && Array.isArray(hm.color_points)) {
     proj.heatmap.colorPoints = hm.color_points.map(cp => {
       const pt = geom.toPoint(cp?.px);
       const val = aiParseNumber(cp?.value);
@@ -1015,72 +1110,58 @@ function aiImportHeatmap(proj, raw, geom, warnings, imageElement) {
     }).filter(Boolean);
   }
 
-  // Printed matrix or cell values take priority
+  const seen = new Set();
+  const addCell = (r, c, value, omitted = false) => {
+    if (!Number.isInteger(r) || !Number.isInteger(c) || !proj.heatmap.y[r] || !proj.heatmap.x[c])
+      throw Error('热力图格子需要引用有效的零基行列位置');
+    if (!omitted && heatmapBinary(proj)) {
+      if (typeof value === 'string' && /^[01]$/.test(value.trim())) value = Number(value);
+      if (!heatmapStateValue(proj, value))
+        throw Error(`二元状态矩阵第 ${r + 1} 行第 ${c + 1} 列只允许 0、1 或 null`);
+    }
+    if (!omitted && value === undefined) return;
+    const row = { _xKey: proj.heatmap.x[c].key, _yKey: proj.heatmap.y[r].key };
+    const key = heatmapCellKey(row._xKey, row._yKey);
+    if (seen.has(key)) throw Error(`热力图第 ${r + 1} 行第 ${c + 1} 列有重复记录`);
+    seen.add(key);
+    if (!omitted) {
+      if (value === null || state && heatmapStateValue(proj, value)) row.value = value;
+      else if (!state) {
+        const parsed = aiParseNumber(value);
+        if (parsed.hasValue) row.value = parsed.value;
+        if (parsed.isPercent) row._percentData = { value: 'color' };
+      }
+      if (!Object.hasOwn(row, 'value')) {
+        warnings.push(`热力图第 ${r + 1} 行第 ${c + 1} 列的值无效，请人工录入`);
+        return;
+      }
+    }
+    proj.rows.push(row);
+    proj.evidence.push({ role: 'transcribed', source: omitted ? 'heatmap_omitted' : 'ai_printed_label' });
+  };
+  // Printed values and explicitly omitted cells take priority over color sampling.
   const matrix = Array.isArray(raw.data?.matrix) ? raw.data.matrix : (Array.isArray(hm.matrix) ? hm.matrix : null);
   if (matrix) {
     matrix.forEach((rowVals, r) => {
-      if (!Array.isArray(rowVals) || !proj.heatmap.y[r]) return;
-      rowVals.forEach((cellVal, c) => {
-        if (!proj.heatmap.x[c] || cellVal === undefined) return;
-        const xKey = proj.heatmap.x[c].key, yKey = proj.heatmap.y[r].key;
-        if (cellVal === null) {
-          proj.rows.push({ _xKey: xKey, _yKey: yKey, value: null });
-          proj.evidence.push({ role: 'transcribed', source: 'ai_printed_label' });
-          return;
-        }
-        const parsed = aiParseNumber(cellVal);
-        if (parsed.hasValue) {
-          const row = { _xKey: xKey, _yKey: yKey, value: parsed.value };
-          if (parsed.isPercent) row._percentData = { value: 'color' };
-          proj.rows.push(row);
-          proj.evidence.push({ role: 'transcribed', source: 'ai_printed_label' });
-        }
-      });
+      if (!Array.isArray(rowVals)) return;
+      rowVals.forEach((value, c) => addCell(r, c, value, value?.omitted === true));
     });
   } else if (Array.isArray(raw.data)) {
-    for (const item of raw.data) {
-      const r = item?.row, c = item?.col;
-      if (!proj.heatmap.y[r] || !proj.heatmap.x[c]) continue;
-      const xKey = proj.heatmap.x[c].key, yKey = proj.heatmap.y[r].key;
-      if (item.omitted) {
-        proj.rows.push({ _xKey: xKey, _yKey: yKey });
-        proj.evidence.push({ role: 'transcribed', source: 'heatmap_omitted' });
-      } else if (item.value === null) {
-        proj.rows.push({ _xKey: xKey, _yKey: yKey, value: null });
-        proj.evidence.push({ role: 'transcribed', source: 'ai_printed_label' });
-      } else {
-        const parsed = aiParseNumber(item.value);
-        if (parsed.hasValue) {
-          const row = { _xKey: xKey, _yKey: yKey, value: parsed.value };
-          if (parsed.isPercent) row._percentData = { value: 'color' };
-          proj.rows.push(row);
-          proj.evidence.push({ role: 'transcribed', source: 'ai_printed_label' });
-        }
-      }
-    }
+    for (const item of raw.data) addCell(item?.row, item?.col, item?.value, item?.omitted === true);
   }
 
   // If imageElement is available and colorbar + grid are calibrated, auto-sample remaining empty cells
   if (imageElement && proj.heatmap.colorPoints.length >= 2 && nCols > 0 && nRows > 0) {
     try {
-      const off = document.createElement('canvas');
-      off.width = imageElement.width; off.height = imageElement.height;
-      const octx = off.getContext('2d', { willReadFrequently: true });
-      octx.drawImage(imageElement, 0, 0);
-      const read = (x, y) => {
-        if (x < 0 || y < 0 || x >= off.width || y >= off.height) return null;
-        const [r, g, b, a] = octx.getImageData(x, y, 1, 1).data;
-        return a >= 224 ? [r, g, b] : null;
-      };
+      const read = imagePixelReader(imageElement);
       const ramp = heatmapColorRamp(proj.heatmap.colorPoints, read);
       const xRanges = heatmapPixelRanges(proj, 'x');
       const yRanges = heatmapPixelRanges(proj, 'y');
-      const existing = new Set(proj.rows.map(r => heatmapCellKey(r._xKey, r._yKey)));
       const calSnap = JSON.stringify(proj.heatmap.colorPoints);
       for (let r = 0; r < nRows; r++) {
         for (let c = 0; c < nCols; c++) {
           const xKey = proj.heatmap.x[c].key, yKey = proj.heatmap.y[r].key;
-          if (existing.has(heatmapCellKey(xKey, yKey))) continue;
+          if (seen.has(heatmapCellKey(xKey, yKey))) continue;
           if (!xRanges[c] || !yRanges[r]) continue;
           const res = measureHeatmapColor(read, ramp, { x: xRanges[c], y: yRanges[r] }, null, percentLabels(proj, 'color'));
           proj.rows.push({ _xKey: xKey, _yKey: yKey, ...(res.warning ? {} : { value: res.value }) });
@@ -1093,19 +1174,31 @@ function aiImportHeatmap(proj, raw, geom, warnings, imageElement) {
   }
 }
 
-function aiImportBubble(proj, raw, geom, warnings) {
-  aiBuildSeriesAndCategories(proj, raw);
-  aiApplyAxes(proj, raw, geom, warnings);
+function aiImportBubble(proj, raw, geom, warnings, imageElement) {
   const cfg = raw.bubble || {};
-  proj.bubble = newBubbleSettings();
-  if (['manual', 'calibrated', 'relative'].includes(cfg.mode)) proj.bubble.mode = cfg.mode;
-  proj.bubble.method = proj.bubble.mode === 'manual' ? 'center' : 'center-edge';
-  if (typeof cfg.title === 'string') proj.bubble.title = cfg.title;
-  if (cfg.percent) (proj.percentLabels ??= {}).size = true;
-  if (Array.isArray(cfg.bounds) && cfg.bounds.length === 2) {
-    const b = cfg.bounds.map(geom.toPoint).filter(Boolean);
-    if (b.length === 2) proj.bubble.calibration.bounds = b;
+  const b = proj.bubble;
+  const data = Array.isArray(raw.data) ? raw.data : [];
+  const types = { ...b.axisTypes };
+  for (const axis of bubbleAxes) {
+    const type = raw[axis + '_type'];
+    if (type === undefined) continue;
+    if (type === null) delete types[axis];
+    else if (['nominal', 'quantitative'].includes(type)) types[axis] = type;
+    else throw Error('气泡图位置轴仅支持 nominal、quantitative 或 null');
   }
+  if (bubbleKind(types) !== proj.kind || !Object.keys(types).length ||
+      (proj.kind === 'bubble_n' && !Object.values(types).includes('nominal')))
+    throw Error('气泡图 kind 与位置轴类型不一致，请核对 x_type / y_type');
+  b.axisTypes = types;
+  aiBuildSeriesAndCategories(proj, raw);
+  aiApplyAxes(proj, { ...raw, axes: Object.fromEntries(bubbleNumericAxes(proj).map(axis => [axis, raw.axes?.[axis]])) },
+    geom, warnings);
+  if (['manual', 'calibrated', 'relative'].includes(cfg.mode)) b.mode = cfg.mode;
+  b.method = b.mode === 'manual' ? 'center' : 'center-edge';
+  if (typeof cfg.title === 'string') b.title = cfg.title;
+  if (cfg.percent) (proj.percentLabels ??= {}).size = true;
+  const bounds = points => Array.isArray(points) && points.length === 2 ? points.map(geom.toPoint).filter(Boolean) : [];
+  b.calibration.bounds = bounds(cfg.bounds);
   if (Array.isArray(cfg.references)) {
     cfg.references.slice(0, 2).forEach((ref, i) => {
       const val = aiParseNumber(ref?.value);
@@ -1113,28 +1206,100 @@ function aiImportBubble(proj, raw, geom, warnings) {
       const e = geom.toPoint(ref?.edge);
       const radius = c && e ? bubbleDistance(c, e) : (finite(ref?.radius_px) ? ref.radius_px : null);
       if (val.hasValue && finite(radius) && radius > 0) {
-        proj.bubble.calibration.references[i] = { value: val.value, center: c || { x: 0, y: 0 }, radius };
+        b.calibration.references[i] = {
+          value: val.value, radius, ...(c ? { center: c } : {}), ...(c && e ? { points: [c, e] } : {})
+        };
+        if (val.isPercent) (proj.percentLabels ??= {}).size = true;
       }
     });
   }
+  for (const axis of bubbleNominalAxes(proj)) {
+    const positions = cfg[axis + '_categories'];
+    const names = Array.isArray(positions) ? positions : unique(data.map(row => row?.[axis]).filter(bubbleLabel));
+    b.categories[axis] = names.map((entry, i) => {
+      const name = (typeof entry === 'string' ? entry : entry?.name)?.trim();
+      if (!bubbleLabel(name)) throw Error(`气泡图 ${axis.toUpperCase()} 轴第 ${i + 1} 个类别需要非空名称`);
+      const pixel = entry?.pixel === undefined ? null : geom.toScalar(entry.pixel, axis);
+      return { key: newKey('category'), name, ...(finite(pixel) ? { pixel } : {}) };
+    });
+  }
 
-  const dataArr = Array.isArray(raw.data) ? raw.data : [];
-  for (const item of dataArr) {
+  const color = cfg.color || {};
+  if (['none', 'series', 'continuous'].includes(color.mode)) b.color.mode = color.mode;
+  else if (proj.legend || proj.series.length > 1) b.color.mode = 'series';
+  if (bubbleUsesSeries(proj) && raw.legend !== false) proj.legend = true;
+  let read;
+  if (bubbleColorActive(proj)) {
+    b.color.title = typeof color.title === 'string' ? color.title : '';
+    b.color.type = color.type === 'log' ? 'log' : 'linear';
+    if (color.percent) (proj.percentLabels ??= {}).color = true;
+    const cal = b.color.calibration;
+    cal.bounds = bounds(color.bounds);
+    if (Array.isArray(color.anchors)) cal.anchors = color.anchors.map(anchor => {
+      const point = geom.toPoint(anchor?.px), parsed = aiParseNumber(anchor?.value);
+      if (parsed.isPercent) (proj.percentLabels ??= {}).color = true;
+      return { ...(point ? { point } : {}), ...(parsed.hasValue ? { value: parsed.value } : {}) };
+    });
+    while (cal.anchors.length < 2) cal.anchors.push({});
+    if (imageElement) {
+      try {
+        read = imagePixelReader(imageElement);
+        if (color.bounds || color.anchors) cal.ramp = buildColorRamp(read, cal.bounds, cal.anchors, b.color.type);
+      } catch (err) {
+        cal.problem = err.message;
+        warnings.push('气泡色标自动校准未完成：' + err.message);
+      }
+    } else if (color.bounds || color.anchors) {
+      warnings.push('气泡色标需在载入原图后核对并重新采样');
+    }
+  }
+
+  for (const item of data) {
+    if (!item || item.omitted === true) continue;
+    if (item.series_index !== undefined) {
+      const indexed = Number.isInteger(item.series_index) && proj.series[item.series_index];
+      if (!indexed || (present(item.series) && indexed.name !== String(item.series)))
+        throw Error('气泡图 series_index 无效或与系列名称不一致');
+    } else if (bubbleUsesSeries(proj) && proj.series.filter(s => s.name === item.series).length > 1) {
+      throw Error('气泡图重名系列需要有效的 series_index');
+    }
     const ser = aiResolveSeries(proj, item);
-    const pt = geom.toPoint(item?.px);
-    const edge = geom.toPoint(item?.edge_px);
-    const xP = aiParseNumber(item?.x), yP = aiParseNumber(item?.y), sP = aiParseNumber(item?.size);
-    const row = {
-      x: xP.hasValue ? xP.value : null,
-      y: yP.hasValue ? yP.value : null,
-      series: ser.name,
-      _seriesKey: ser.key
-    };
-    if (sP.hasValue) row[bubbleField(proj)] = sP.value;
+    const pt = geom.toPoint(item.px);
+    const edge = geom.toPoint(item.edge_px);
+    const row = { series: ser.name, _seriesKey: ser.key };
+    for (const axis of bubbleNominalAxes(proj)) {
+      const index = item[axis + '_index'];
+      if (index !== undefined) {
+        const category = Number.isInteger(index) && b.categories[axis][index];
+        if (!category || (bubbleLabel(item[axis]) && item[axis].trim() !== category.name))
+          throw Error(`气泡图 ${axis.toUpperCase()} 类别索引无效或与标签不一致`);
+        row[bubbleAxisKey(axis)] = category.key;
+        row[axis] = category.name;
+      } else row[axis] = bubbleLabel(item[axis]) ? item[axis].trim() : null;
+    }
+    for (const axis of bubbleNumericAxes(proj)) {
+      const parsed = aiParseNumber(item[axis]);
+      row[axis] = parsed.hasValue ? parsed.value : null;
+      if (parsed.isPercent) aiMarkPercentCell(proj, row, axis, axis);
+    }
+    const sizeField = bubbleField(proj);
+    const size = aiParseNumber(item[sizeField]);
+    if (sizeField === 'size_relative' && present(item.size))
+      warnings.push(`第 ${proj.rows.length + 1} 个气泡的 size 属于真实大小，已忽略，请核对绘图区和气泡半径`);
+    if (size.hasValue) row[sizeField] = size.value;
+    if (size.isPercent && sizeField === 'size') (proj.percentLabels ??= {}).size = true;
+    if (bubbleColorActive(proj)) {
+      const parsed = aiParseNumber(item.color);
+      if (parsed.hasValue) row.color = parsed.value;
+      if (parsed.isPercent) (proj.percentLabels ??= {}).color = true;
+    }
     const ev = { role: 'observation', source: 'pixel_measurement', createdAt: new Date().toISOString() };
     if (pt) ev.pixel = pt;
-    if (pt && edge) ev.bubbleRadius = bubbleDistance(pt, edge);
-    else if (finite(item?.radius_px) && item.radius_px > 0) ev.bubbleRadius = item.radius_px;
+    const radius = pt && edge ? bubbleDistance(pt, edge) : item.radius_px;
+    if (finite(radius) && radius > 0) ev.bubbleRadius = radius;
+    if (read && pt && bubbleColorActive(proj) && !finite(row.color))
+      ev.bubbleColor = sampleBubbleColor(read, pt, ev.bubbleRadius);
+    if (!pt && !ev.bubbleRadius) Object.assign(ev, { role: 'transcribed', source: 'ai_printed_label' });
     proj.rows.push(row);
     proj.evidence.push(ev);
   }

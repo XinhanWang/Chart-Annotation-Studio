@@ -1,0 +1,73 @@
+{
+  "data": {
+    "values": [
+      {
+        "category": "B",
+        "value": 0.499,
+        "series": "Inner"
+      },
+      {
+        "category": "A",
+        "value": 0.5,
+        "series": "Inner"
+      },
+      {
+        "category": "C",
+        "value": 1,
+        "series": "Middle"
+      },
+      {
+        "category": "A",
+        "value": 0.501,
+        "series": "Third"
+      },
+      {
+        "category": "B",
+        "value": 0.5,
+        "series": "Third"
+      },
+      {
+        "category": "B",
+        "value": 0,
+        "series": "Outer"
+      },
+      {
+        "category": "C",
+        "value": 1,
+        "series": "Outer"
+      }
+    ]
+  },
+  "title": "Four-ring shares",
+  "mark": {
+    "type": "arc"
+  },
+  "encoding": {
+    "theta": {
+      "field": "value",
+      "type": "quantitative",
+      "stack": "normalize",
+      "format": ".4~p"
+    },
+    "radius": {
+      "field": "series",
+      "type": "nominal",
+      "sort": null
+    },
+    "color": {
+      "field": "category",
+      "type": "nominal",
+      "title": "Category"
+    }
+  },
+  "usermeta": {
+    "table_export": {
+      "tables": [
+        {
+          "id": "data",
+          "path": "/data/values"
+        }
+      ]
+    }
+  }
+}
