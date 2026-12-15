@@ -49,11 +49,13 @@ VALID_KINDS = {
     "barline_n",
     "line_1", "line_n", "line_smooth_1", "line_smooth_n",
     "scatter_1", "scatter_n", "scatter_bubble_1", "scatter_bubble_n",
+    "bubble_qq", "bubble_nq", "bubble_nn", "bubble_n",
     "area_1", "area_n", "area_stack",
     "histogram_v_1", "histogram_h_1", "histogram_v_n", "histogram_h_n",
     "histogram_v_stack", "histogram_h_stack",
     "heatmap_dd", "heatmap_cc", "heatmap_dc", "heatmap_cd",
-    "pie",
+    "heatmap_binary", "heatmap_state",
+    "pie", "pie_multi_ring",
     "boxplot_v", "boxplot_h",
     "radar_1", "radar_n", "polar_bar_1", "polar_bar_n", "polar_bar_stack",
     "forest_1", "forest_pooled", "forest_grouped", "forest_n",
@@ -456,7 +458,7 @@ def render_overlay(image_path: Path, obj: Dict[str, Any], out_path: Path, scale:
         if anchor:
             draw_crosshair(draw, anchor[0], anchor[1], "ANCHOR", (0, 175, 195), W, H, label_above=True)
 
-    # 3. Pie / Donut center & slice boundaries
+    # 3. Pie / Donut / Multi-ring pie center & slice boundaries
     pie = obj.get("pie")
     if isinstance(pie, dict):
         center = pt_of(pie.get("center_px"))
@@ -468,6 +470,15 @@ def render_overlay(image_path: Path, obj: Dict[str, Any], out_path: Path, scale:
                 if bp:
                     draw.line([center, bp], fill=(0, 115, 255, 230), width=2)
                     draw_crosshair(draw, bp[0], bp[1], f"B{idx}", (0, 115, 255), W, H, radius=5)
+            for r_idx, ring in enumerate(pie.get("rings") or []):
+                if not isinstance(ring, dict):
+                    continue
+                rcol = SERIES_PALETTE[r_idx % len(SERIES_PALETTE)]
+                for b_idx, b in enumerate(ring.get("boundaries_px") or []):
+                    bp = pt_of(b)
+                    if bp:
+                        draw.line([center, bp], fill=(*rcol, 210), width=2)
+                        draw_crosshair(draw, bp[0], bp[1], f"R{r_idx}B{b_idx}", rcol, W, H, radius=4)
 
     # 4. Heatmap grid corners, mesh, and colorbar points
     heatmap = obj.get("heatmap")
@@ -514,6 +525,19 @@ def render_overlay(image_path: Path, obj: Dict[str, Any], out_path: Path, scale:
                     rad = math.hypot(e[0] - c[0], e[1] - c[1])
                     draw.ellipse([c[0] - rad, c[1] - rad, c[0] + rad, c[1] + rad], outline=(210, 0, 210, 240), width=2)
                     draw_crosshair(draw, c[0], c[1], f"REF={ref.get('value', '')}", (210, 0, 210), W, H, radius=4)
+        bcolor = bubble.get("color")
+        if isinstance(bcolor, dict):
+            cbounds = bcolor.get("bounds")
+            if isinstance(cbounds, list) and len(cbounds) >= 2:
+                cb1, cb2 = pt_of(cbounds[0]), pt_of(cbounds[1])
+                if cb1 and cb2:
+                    draw.rectangle([min(cb1[0], cb2[0]), min(cb1[1], cb2[1]), max(cb1[0], cb2[0]), max(cb1[1], cb2[1])],
+                                   outline=(220, 120, 0, 230), width=2)
+            for idx, anc in enumerate(bcolor.get("anchors") or []):
+                if isinstance(anc, dict):
+                    ap = pt_of(anc.get("px"))
+                    if ap:
+                        draw_crosshair(draw, ap[0], ap[1], f"C{idx}={anc.get('value', '')}", (220, 120, 0), W, H, radius=4)
 
     # 6. Forest reference vertical lines
     forest = obj.get("forest")
