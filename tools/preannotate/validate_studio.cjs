@@ -35,11 +35,21 @@ function loadStudio(studioHtmlPath) {
     vm.runInContext(s, ctx);
   }
   const pureApp = app.slice(0, app.indexOf("let p=defaultProject('scatter_1')"));
-  const freshStart = app.indexOf('function fresh(');
-  const freshEnd = app.indexOf('\nfunction ', freshStart + 1);
-  const freshFn = app.slice(freshStart, freshEnd);
+  const extractFn = name => {
+    const start = app.indexOf(`function ${name}(`);
+    if (start < 0) return '';
+    const end = app.indexOf('\nfunction ', start + 1);
+    return end > start ? app.slice(start, end) : '';
+  };
+  const helpers = [
+    "let p = defaultProject('scatter_1');",
+    extractFn('fresh'),
+    extractFn('emptyBox'),
+    extractFn('updateStackAmount'),
+    'function setValidationProjectKind(kind){ try { if (kind && typeof defaultProject === "function") p = defaultProject(kind); } catch {} }'
+  ].join('\n');
   vm.runInContext(
-    pureApp + '\n' + freshFn + '\nglobalThis.testing={parseAiPreannotationText,importAiPreannotation,validate,makeSpec};',
+    pureApp + '\n' + helpers + '\nglobalThis.testing={parseAiPreannotationText,importAiPreannotation,validate,makeSpec,setValidationProjectKind};',
     ctx
   );
   return ctx.testing;
@@ -54,6 +64,7 @@ function validateOne(testing, jsonPath, width, height) {
     return { ok: false, stage: 'parse', error: err.message };
   }
   try {
+    if (parsed && parsed.kind) testing.setValidationProjectKind(parsed.kind);
     const res = testing.importAiPreannotation(parsed, { imageWidth: width, imageHeight: height });
     if (!res.supported) {
       return {
