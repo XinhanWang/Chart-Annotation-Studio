@@ -70,7 +70,17 @@ Chart-Annotation-Studio 新增了 **AI 图表预标注** 能力，支持「**多
 
 ---
 
-## 4. 自动化测试
+## 4. 批量预标注 CLI 工具（L0 + L1 视觉自检闭环）
+
+仓库内置开箱即用的批量预标注工具 [`tools/preannotate/preannotate.py`](../tools/preannotate/preannotate.py) 与离线校验器 [`tools/preannotate/validate_studio.cjs`](../tools/preannotate/validate_studio.cjs)，也可在页面顶部 **`AI 预标注`** 弹窗内直接下载（下载的 `.py` 已内置最新提示词，可单文件离线运行）：
+
+- **L0**：调用 OpenAI 兼容多模态接口（SSE 流式），经平台原生离线校验并在报错时自动修复 1 轮。
+- **L1**：对依赖像素标定的图表渲染全图型坐标叠加图（覆盖坐标轴、柱/线/曲线、误差棒、堆叠、雷达、箱线、饼图、热力图、直方图、气泡、森林、马赛克），发回模型执行 1 轮视觉纠偏；若破坏合法性则安全回退 L0。
+- **批量输出**：支持高并发与断点续跑，直接产出 `batch_preannotations.json`、`final/*.json`、`overlays/*_compare.png` 与 `summary.md`。详见 [`tools/preannotate/README.md`](../tools/preannotate/README.md)。
+
+---
+
+## 5. 自动化测试
 
 ```bash
 node build.mjs

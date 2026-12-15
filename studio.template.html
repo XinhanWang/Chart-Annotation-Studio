@@ -502,6 +502,16 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 </div>
 <textarea id="aiPromptPreview" rows="10" readonly></textarea>
 </details>
+<details class="ai-section">
+<summary>本地批量预标注工具（L0 + L1 视觉自检闭环 · 支持高并发与断点续跑）</summary>
+<p class="muted">下载开箱即用的 Python 批量预标注工具（已内置最新提示词）：支持 <strong>L0 初标与自动修复</strong> + <strong>L1 叠加图视觉纠偏</strong>、多并发与断点续跑，直接产出可批量导入的 <code>batch_preannotations.json</code>。搭配离线校验器与本页面 <code>index.html</code> 可执行 100% 一致的平台离线校验。</p>
+<div class="ai-dialog-actions">
+<button type="button" id="aiDownloadToolBtn" class="primary">下载批量预标注脚本 (.py)</button>
+<button type="button" id="aiDownloadValidatorBtn">下载离线校验器 (.cjs)</button>
+</div>
+<pre style="margin:8px 0 0;padding:8px 10px;background:var(--panel-2,#f6f7f9);border-radius:6px;font-size:12px;overflow:auto">pip install pillow requests
+python chart-studio-preannotate.py --input-dir ./charts --output-dir ./out --mode l1 --model gpt-6.2-sol-azure --reasoning-effort high --workers 16</pre>
+</details>
 <form method="dialog" style="margin-top:14px;text-align:right"><button>关闭</button></form>
 </dialog>
 <dialog id="helpDialog"><h2>从图像到可检查的 GT</h2><ol><li>添加原图，选择对应图表类型（误差棒柱图单独列为子类），填写标题、图例与类别。</li><li>直接在表格录入数值；或展开坐标校准，为每个数值轴分别点击两个已知刻度并填写真实值。</li><li>柱图默认逐类别自动切换系列；也可按系列推进。类别×系列进度格可直接选择目标。使用「取点」。堆叠柱按下到上或左到右依次点击起始边界、各段交界点和终止边界，N 段只需 N+1 次点击；误差棒子类可逐柱或分轮连续取点，无需每次手动选择记录。</li><li>柱图、折线和散点在取点模式下也可直接拖动已有标记。投影线和局部放大辅助检查，Ctrl＋方向键微调；固定 X 或先定位类别刻度后，可仅寻找 Y。使用「选择 / 拖动」修正像素点，点击表格行选中，放大后画布可滚动。所有坐标始终对应原图。</li><li>检查原图叠加、数据表与语义重绘。曲线采样和实验点的来源记录在工程中，不混入精简 GT。</li><li>保存工程以继续工作，导出 GT 进入下游流程。浏览器草稿不代替工程备份。</li></ol><p>支持线性、对数和倒置坐标；任意倾斜 / 透视坐标需先校正图像。本版本支持柱图、折线、散点、饼图（含环形预览）、横纵箱线图与四类误差棒柱图工作流。热力图用矩阵录入、共享边界和人工色标测量。饼图直接录入原始数值；箱线图按 lower → q1 → median → q3 → upper 取点，outliers 可连续新增。可建立命名项目、导入文件夹；批量 ZIP 只导出已核对且结构有效的 GT，跳过原因见清单。全屏模式保留画布、类别目标、校准和数据表，按 Esc 返回。</p><form method="dialog"><button class="primary">开始标注</button></form></dialog>

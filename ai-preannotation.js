@@ -2,6 +2,15 @@
 // Reuses existing calibration, measurement, overlay, table, and validation primitives
 // without altering any existing manual annotation behavior.
 const AI_PREANNOTATION_PROMPT = __AI_PREANNOTATION_PROMPT__;
+const AI_PREANNOTATION_SCRIPT_B64 = __AI_PREANNOTATION_SCRIPT_B64__;
+const AI_PREANNOTATION_VALIDATOR_B64 = __AI_PREANNOTATION_VALIDATOR_B64__;
+
+function decodeUtf8Base64(b64) {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder('utf-8').decode(bytes);
+}
 
 function parseAiPreannotationText(text) {
   if (typeof text !== 'string' || !text.trim()) throw Error('预标注 JSON 内容为空');
@@ -1685,6 +1694,20 @@ function bindAiPreannotationTools() {
     downloadBlob('chart-studio-ai-prompt.md', new Blob([AI_PREANNOTATION_PROMPT], { type: 'text/markdown;charset=utf-8' }));
     toast('已下载大模型预标注提示词（chart-studio-ai-prompt.md）');
   };
+
+  if ($('aiDownloadToolBtn')) {
+    $('aiDownloadToolBtn').onclick = () => {
+      downloadBlob('chart-studio-preannotate.py', new Blob([decodeUtf8Base64(AI_PREANNOTATION_SCRIPT_B64)], { type: 'text/x-python;charset=utf-8' }));
+      toast('已下载 L0+L1 批量预标注工具（chart-studio-preannotate.py，已内置最新提示词）');
+    };
+  }
+
+  if ($('aiDownloadValidatorBtn')) {
+    $('aiDownloadValidatorBtn').onclick = () => {
+      downloadBlob('validate_studio.cjs', new Blob([decodeUtf8Base64(AI_PREANNOTATION_VALIDATOR_B64)], { type: 'application/javascript;charset=utf-8' }));
+      toast('已下载离线校验器（validate_studio.cjs，需搭配 Node.js 与 index.html）');
+    };
+  }
 
   function showAiReport(report) {
     const el = $('aiImportReport');
