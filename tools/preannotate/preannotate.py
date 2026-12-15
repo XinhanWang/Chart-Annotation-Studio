@@ -186,10 +186,14 @@ def call_vlm(
             if resp.status_code == 200:
                 chunks: List[str] = []
                 usage: Dict[str, Any] = {}
-                for raw_line in resp.iter_lines(decode_unicode=True):
-                    if not raw_line:
+                # IMPORTANT: Always iterate raw bytes split strictly on b"\n" and decode as UTF-8.
+                # requests.iter_lines(decode_unicode=True) defaults to ISO-8859-1 when Content-Type
+                # omits charset=utf-8, which both corrupts UTF-8 into mojibake and causes str.splitlines()
+                # to split on Latin-1 0x85 (NEL), silently dropping CJK/symbol tokens containing byte 0x85.
+                for raw_bytes in resp.iter_lines(decode_unicode=False, delimiter=b"\n"):
+                    if not raw_bytes:
                         continue
-                    line = raw_line.strip()
+                    line = raw_bytes.decode("utf-8", errors="replace").strip()
                     if not line.startswith("data:"):
                         continue
                     data_str = line[5:].strip()
