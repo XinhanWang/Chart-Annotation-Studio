@@ -46,7 +46,7 @@ VALID_KINDS = {
     "barv_1_error", "barv_n_error", "barh_1_error", "barh_n_error",
     "barv_stack", "barh_stack", "barv_stack_percent", "barh_stack_percent",
     "barv_stack_ratio", "barh_stack_ratio",
-    "barline_n",
+    "barline_n", "histogram_line", "scatter_line",
     "line_1", "line_n", "line_smooth_1", "line_smooth_n",
     "scatter_1", "scatter_n", "scatter_bubble_1", "scatter_bubble_n",
     "bubble_qq", "bubble_nq", "bubble_nn", "bubble_n",
@@ -576,6 +576,13 @@ def render_overlay(image_path: Path, obj: Dict[str, Any], out_path: Path, scale:
 
     # 8. Data rows (bars, lines, curves, scatter, bubble, area, stack, errorbar, boxplot, histogram, radar, forest)
     data = obj.get("data")
+    if kind in ("histogram_line", "scatter_line"):
+        base = "points" if kind == "scatter_line" else "bars"
+        data = (obj.get(base) or {}).get("data") or []
+        for row in (obj.get("lines") or {}).get("data") or []:
+            pt = pt_of(row.get("px"))
+            if pt:
+                draw_dot(draw, pt[0], pt[1], series_color(row.get("series")), r=4)
     if isinstance(data, list):
         # Light polylines for line/smooth charts so path drift is immediately visible
         if kind.startswith("line"):

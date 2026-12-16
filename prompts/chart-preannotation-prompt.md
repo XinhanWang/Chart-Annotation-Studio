@@ -33,9 +33,11 @@ Chart-Annotation-Studio **仅支持单面板（single-panel）二维科学图表
 - **堆叠柱状图**：`barv_stack`、`barh_stack`、`barv_stack_percent`、`barh_stack_percent`、`barv_stack_ratio`（无轴纵向比例堆叠）、`barh_stack_ratio`（无轴横向比例堆叠）
 - **柱线复合图**：`barline_n`（共用类别轴，系列通过 `role: "bar" | "line"` 区分，可开启 `dual_y: true`）
 - **折线图**：`line_1`、`line_n`、`line_smooth_1`（单系列平滑曲线）、`line_smooth_n`（多系列平滑曲线）；多系列折线/平滑曲线支持 `dual_y: true`。**注意：凡 X 轴或 Y 轴为时间/日期轴（`temporal`，如 `2023-01`、`2022/06`），必须使用 `line_smooth_1` 或 `line_smooth_n`，不要使用 `line_1`/`line_n`。**
+- **散点与曲线复合图**：`scatter_line`，散点与曲线独立取点，共享数值轴。
 - **散点图**：`scatter_1`、`scatter_n`（支持 `dual_y: true`）
 - **气泡图**：`bubble_qq`（双数值轴）、`bubble_nq`（一离散一数值，支持横纵互换）、`bubble_nn`（双离散轴）、`bubble_n`（仅一条离散轴，支持横纵摆放）
 - **面积图**：`area_1`、`area_n`、`area_stack`
+- **直方图与曲线复合图**：`histogram_line`，共用连续数值 X、Y 轴，分箱与曲线采样点独立。
 - **直方图**：`histogram_v_1`、`histogram_h_1`、`histogram_v_n`、`histogram_h_n`、`histogram_v_stack`、`histogram_h_stack`
 - **热力图**：`heatmap_dd`（离散×离散，颜色为连续数值）、`heatmap_cc`（连续×连续）、`heatmap_dc`（横离散纵连续）、`heatmap_cd`（横连续纵离散）、`heatmap_binary`（双离散轴二元状态）、`heatmap_state`（双离散轴多状态）
 - **饼图 / 环形图**：`pie`（单环）、`pie_multi_ring`（同圆心多环，最内层可有中心空洞）
@@ -120,6 +122,13 @@ Chart-Annotation-Studio **仅支持单面板（single-panel）二维科学图表
 ```
 
 ### 各类图表 `data` 与专用字段说明
+
+`scatter_line` 顶层只写共享标题、坐标空间、`axes` 和图例是否共用颜色 `shared_color`。分别输出 `points`（`scatter_1` 或 `scatter_n`）和 `lines`（`line_1` 或 `line_n`），各含 `kind`、`legend`、`series`、`data`。沿用数值轴散点和折线取点格式。各层 `mapping` 可选 `color`、`both`，或散点的 `shape`、曲线的 `strokeDash`。逐条保留图例原名，不自动添加 Fit。每条曲线在 `lines.series` 中按 `{"name":"原名","curve_type":"monotone"}` 指定类型，直线 `straight` 仅取两端点，折线 `linear` 按顺序取转折点，平滑曲线 `monotone` 按 X 单向采样。无图例单曲线可直接写 `lines.curve_type`。反向轴保留实际刻度值，不拟合。双 Y 轴或置信区间标记不支持。
+
+`histogram_line` 将标题、坐标空间和 `axes` 放在顶层，省略顶层 `series` 和 `data`。分别输出 `bars`、`lines` 对象，每个对象独立包含 `kind`、`legend`、`series` 和 `data`，字段沿用对应子类规则。仅在原图共用图例时设置顶层 `shared_color: true`。
+- `bars.kind` 选 `histogram_v_1`、`histogram_v_n` 或 `histogram_v_stack`。保留真实分箱边界、空箱和间隙。
+- `lines.kind` 选 `line_1`、`line_n`、`line_smooth_1` 或 `line_smooth_n`。每条曲线按 X 单向取点，无需对齐分箱中心。不拟合函数或还原原始样本。遇到双 Y 轴、回走或闭合曲线时标为不支持。
+
 
 1. **柱状图 / 误差棒柱状图 / 柱线复合图**（`barv_*`, `barh_*`, `*_error`, `barline_n`）：
    - `data` 每项：`{"category": "NaCl", "category_index": 0, "series": "B-A", "px": [137, 437], "lower_px": [137, 462], "upper_px": [137, 412]}`

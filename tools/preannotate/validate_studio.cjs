@@ -93,8 +93,8 @@ function validateOne(testing, jsonPath, width, height) {
       ok: errors.length === 0 && specOk,
       supported: true,
       kind: res.project.kind,
-      rows: Array.isArray(res.project.rows) ? res.project.rows.length : 0,
-      series: Array.isArray(res.project.series) ? res.project.series.length : 0,
+      rows: res.meta.rowCount,
+      series: (res.project.series?.length ?? 0) + (res.project.layerPeer?.series?.length ?? 0),
       categories: Array.isArray(res.project.categories) ? res.project.categories.length : 0,
       warnings,
       errors: specError ? [...errors, 'makeSpec: ' + specError] : errors
