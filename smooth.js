@@ -709,7 +709,7 @@ function editSmoothValue(index,field,raw,scale){
 }
 
 function syncSmoothForm(){
-  const smooth=isSmoothLine(p),axis=discreteSmooth(p);
+  const smooth=activeSmooth(p),axis=discreteSmooth(p);
   $('smoothControls').hidden=!smooth;
   $('smoothStageButtons').hidden=!axis;
   $('smoothInsertPoint').hidden=!!axis;
@@ -720,7 +720,7 @@ function syncSmoothForm(){
 function syncSmoothAssist(){
   const axis=discreteSmooth(p),free=freeSmoothPhase(p);
   $('lockCategory').closest('label').hidden=!!axis;
-  if(!isSmoothLine(p))return;
+  if(!activeSmooth(p))return;
   if(smoothTimeAxis(p)&&tool==='point')
     $('hint').textContent='校准时间轴和数值轴后，选择系列，再直接点击曲线取点。';
   $('advancedFieldsLabel').hidden=true;

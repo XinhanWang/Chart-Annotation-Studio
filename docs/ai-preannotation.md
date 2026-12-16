@@ -23,6 +23,14 @@ Chart-Annotation-Studio 新增了 **AI 图表预标注** 能力，支持「**多
 
 ---
 
+## 连续轴上的散点与曲线
+
+`scatter_line` 共用顶层 `axes`。散点在 `points` 下选 `scatter_1` 或 `scatter_n`，曲线在 `lines` 下选 `line_1` 或 `line_n`。两层分别设置 `kind`、`legend`、`series`、`data`。通过 `lines.series[].curve_type` 指定 `straight`、`linear` 或 `monotone`。原图使用颜色、形状、线型或两种组合时，按层设置 `mapping` 为 `color`、`shape`、`strokeDash` 或 `both`，共用颜色时顶层设置 `shared_color: true`。
+
+## 连续轴上的直方图与曲线
+
+`kind` 使用 `histogram_line`。两层共用顶层 `axes`。两层分别在 `bars` 和 `lines` 下使用原子类的 `kind`、`series`、`legend` 和 `data`。仅共用图例时设置 `shared_color: true`。导入后按[复合图说明](composite-annotations.md)逐层核验。
+
 ## 2. 核心设计规范
 
 ### 2.1 原图数值标签优先原则

@@ -302,6 +302,29 @@ function importAiPreannotation(raw, { imageWidth, imageHeight, imageElement } = 
 
   let rawKind = String(raw.kind || '').trim();
   if (!rawKind) throw Error('预标注 JSON 缺少 kind（图表类型）');
+  if(rawKind==='histogram_line'||rawKind==='scatter_line'){
+    const scatter=rawKind==='scatter_line',first=scatter?raw.points:raw.bars;
+    if(!(scatter?pointKinds:histogramLineKinds).includes(first?.kind)||!curveKinds.includes(raw.lines?.kind)||
+        raw.dual_y||raw.dualYAxis||raw.axes?.r)throw Error('请指定两层类型并共用连续数值 X、Y 轴');
+    const parts=[first,raw.lines].map(({kind,data,series,legend})=>
+      importAiPreannotation({...raw,kind,data,series,legend,x_type:'quantitative',y_type:'quantitative'},
+        {imageWidth,imageHeight,imageElement}));
+    const [base,lines]=parts.map(part=>part.project);
+    if(scatter){
+      base.seriesMapping=first.mapping??'color';
+      lines.seriesMapping=raw.lines.mapping??'color';
+      if(!['color','shape','both'].includes(base.seriesMapping)||!['color','strokeDash','both'].includes(lines.seriesMapping))
+        throw Error('散点或曲线系列映射无效');
+      lines.series.forEach((series,i)=>{
+        series.curveType=raw.lines.series?.[i]?.curve_type??raw.lines.curve_type??defaultScatterCurve;
+      });
+      lines.kind=lines.kind.endsWith('_1')?'line_1':'line_n';
+    }
+    const project=pairedProject(base,lines,raw.shared_color===true);
+    const warnings=[...new Set(parts.flatMap(part=>part.warnings))];
+    project.aiPreannotation={...metaBase,supported:true,warnings,rowCount:base.rows.length+lines.rows.length};
+    return {supported:true,project,warnings,meta:project.aiPreannotation};
+  }
   const wantsError = rawKind.endsWith('_error') || raw.error_bars === true ||
     (Array.isArray(raw.data) && raw.data.some(d => d && (d.lower_px || d.upper_px || present(d.lower) || present(d.upper))));
   const baseKind = rawKind.replace(/_error$/, '');
@@ -1545,14 +1568,14 @@ function applyAiPreannotationToCurrent(raw) {
     return result;
   }
   change(() => {
-    p = result.project;
+    p = editorProject(result.project);
     selected = -1;
     pendingStart = null;
   }, { form: true, resetHistory: true });
   setTool('select');
   stash();
   queueUI();
-  toast(`AI 预标注已导入：${labels[p.kind] || p.kind}（${p.rows.length} 条记录），请人工核验后导出`);
+  toast(`AI 预标注已导入：${labels[chartKind(p)] || p.kind}（${result.meta.rowCount} 条记录），请人工核验后导出`);
   return result;
 }
 
@@ -1584,7 +1607,7 @@ async function applyAiPreannotationBatch(entries) {
       } else {
         target.project = result.project;
         report.imported++;
-        report.details.push(`✓ 已预标注：${target.name} → ${labels[result.project.kind] || result.project.kind}（${result.project.rows.length} 条）`);
+        report.details.push(`✓ 已预标注：${target.name} → ${labels[result.project.kind] || result.project.kind}（${result.meta.rowCount} 条）`);
       }
     } catch (err) {
       report.failed++;
