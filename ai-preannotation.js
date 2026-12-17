@@ -988,7 +988,7 @@ function aiImportViolin(proj, raw, geom, warnings) {
   aiBuildSeriesAndCategories(proj,raw);
   aiApplyAxes(proj,raw,geom,warnings);
   const axis=valueAxis(proj),w=otherAxis(axis),cats=proj.categoryObjects;
-  if(proj.series.length!==(splitViolin(proj)?2:1))throw Error('请核对小提琴系列数量');
+  if(!groupedViolin(proj)&&proj.series.length!==(splitViolin(proj)?2:1))throw Error('请核对小提琴系列数量');
   const centers=raw.category_centers??[],span=raw.category_interval;
   if(cats.length===1&&Array.isArray(span)&&span.length===2&&span.every(finite)){
     v.anchors=span.map(pos=>({key:cats[0].key,pixel:geom.toScalar(pos,w)}));

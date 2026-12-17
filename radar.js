@@ -80,9 +80,17 @@ function recalculateRadar(p,category){
       }
       const distance=radarDistance(evidence.pixel,p.radar.center);
       const raw=pixelToValue(distance,axis);
-      const end=raw<min&&min-raw<=lowerTolerance?min:raw>max&&raw-max<=tolerance?max:raw;
+      let end=raw<min&&min-raw<=lowerTolerance?min:raw>max&&raw-max<=tolerance?max:raw;
+      // Compare in original-image pixels so reversed and log axes have the same tolerance.
+      const radar=!isPolarBar(p);
+      if(radar&&(raw<min||raw>max)){
+        const bound=raw<min?min:max;
+        if(Math.abs(distance-valueToPixel(bound,axis))<=2+1e-9)end=bound;
+      }
       let issue='',value=null;
-      if(!finite(end)||end<min||end>max)issue='测量值超出径向量程';
+      if(!finite(end)||end<min||end>max)issue=radar
+        ?`测量值超出径向量程（测得 ${Number(raw.toPrecision(7))}，允许 ${min} ～ ${max}）`
+        :'测量值超出径向量程';
       else if(isRadarStack(p)){
         evidence.start=known?start:null;
         evidence.end=end;
@@ -93,7 +101,8 @@ function recalculateRadar(p,category){
           if(value===0){value=null;issue='舍入会抹去正堆叠段，请复核并手填';}
         }
       }else{
-        value=distance===axis.p1||distance===axis.p2?end:quantize(end);
+        value=distance===axis.p1||distance===axis.p2||radar&&(end===min||end===max)?end:quantize(end);
+        if(radar)value=Math.max(min,Math.min(max,value));
         if(isPolarBar(p)&&value===0){value=null;issue='明确的零值请手填，请复核该柱';}
       }
       row.value=value;

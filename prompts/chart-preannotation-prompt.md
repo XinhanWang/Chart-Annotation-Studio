@@ -41,7 +41,7 @@ Chart-Annotation-Studio **仅支持单面板（single-panel）二维科学图表
 - **直方图**：`histogram_v_1`、`histogram_h_1`、`histogram_v_n`、`histogram_h_n`、`histogram_v_stack`、`histogram_h_stack`
 - **热力图**：`heatmap_dd`（离散×离散，颜色为连续数值）、`heatmap_cc`（连续×连续）、`heatmap_dc`（横离散纵连续）、`heatmap_cd`（横连续纵离散）、`heatmap_binary`（双离散轴二元状态）、`heatmap_state`（双离散轴多状态）
 - **饼图 / 环形图**：`pie`（单环）、`pie_multi_ring`（同圆心多环，最内层可有中心空洞）
-- **小提琴图**：`violin_1`（普通）、`violin_split`（分裂）。分组小提琴暂不支持。
+- **小提琴图**：`violin_1`（普通）、`violin_split`（分裂）、`violin_n`（组内并排）。
 - **箱线图**：`boxplot_v`、`boxplot_h`
 - **雷达图与极坐标柱图**：`radar_1`、`radar_n`、`polar_bar_1`、`polar_bar_n`、`polar_bar_stack`
 - **森林图**：`forest_1`、`forest_pooled`、`forest_grouped`、`forest_n`
@@ -155,12 +155,12 @@ Chart-Annotation-Studio **仅支持单面板（single-panel）二维科学图表
    - `data` 每项：`{"category": "Slice A", "value": "35%"}`（无数值标签时省略 `value`，与 `boundaries_px` 顺时针一一对应）。
    - 多环图共用一个 `pie.center_px` 和顶层 `categories`。用 `pie.rings` 按内到外列出至少两个唯一环名，每环为 `{"name":"2024","absent_categories":["C"]}`，可附本环已知绝对总量 `total` 和本环顺时针的 `boundaries_px`。在 `data` 为实际存在的扇区逐条写 `series`（环名）、`category`，按环分组、环内按分界点起始顺序。未能读取的扇区保留记录并省略 `value`；确认不存在的类别明确列入该环的 `absent_categories`。有明确原图值的扇区直接填 `value`，零值需保留。每环独立测量；只有一个有效类别的整环无需分界点。绝对值模式下，若某环没有已知总量，保留未读扇区待人工补量。类别图例标题可填 `pie.color_title`。
    - 多环饼图的零值保留在数据行，分界点只按有角度的扇区顺序填写。跳过零值和空缺后只剩一个扇区时，按整环处理。
-**小提琴图**（`violin_1`、`violin_split`）
+**小提琴图**（`violin_1`、`violin_split`、`violin_n`）
 
 - `orientation` 使用 `vertical` 或 `horizontal`。只校准数值轴（纵向 Y、横向 X）。`categories` 按从左到右或从上到下排列。分裂图的 `series` 先左后右或先上后下，图例标题用 `legend_title`。无名对象保留空字符串，同名对象用从 0 开始的 `category_index`、`series_index` 区分。
 - 用 `category_centers` 按类别顺序提供中心坐标（纵向取 X，横向取 Y），单类别提供 `category_interval` 的两个边界坐标。坐标单位与原图像素点协议一致。
-- `data` 按类别及系列独立采样。每行给出 category、分裂时的 series，以及同一数值位置的 `left_px`、`right_px` 两个点 [x,y]（横向为上、下，半侧图另一端取中心）。保留真实端点和转折。也可提供真实 value、width_left、width_right，宽度等于边界减中心再除以邻近中心间距，左或上为负。不可用最大宽度归一化。
-- 每个轮廓后可另附一条同类别和系列的统计行，仅写可辨认的 lower、q1、median、q3、upper、mean。分裂图的非居中标记可给出相对中心的归一化偏移 center。缺失字段省略，不从轮廓推算统计量或原始样本。
+- `data` 按类别及系列独立采样。每行给出 category、分裂或多系列时的 series，以及同一数值位置的 `left_px`、`right_px` 两个点 [x,y]（横向为上、下，半侧图另一端取中心）。保留真实端点和转折。也可提供真实 value、width_left、width_right，宽度等于边界减中心再除以邻近中心间距，左或上为负。不可用最大宽度归一化。
+- 每个轮廓后可另附一条同类别和系列的统计行，仅写可辨认的 lower、q1、median、q3、upper、mean。分组图按类别中心归一化，两个边界可同号，缺少的系列跳过。分裂图和分组图的非居中标记可给出相对中心的归一化偏移 center。缺失字段省略，不从轮廓推算统计量或原始样本。
 
 7. **箱线图**（`boxplot_v`, `boxplot_h`）：
    - `data` 每项：`{"category": "A", "lower_px": [x,y], "q1_px": [x,y], "median_px": [x,y], "q3_px": [x,y], "upper_px": [x,y], "outliers_px": [[x,y]]}`（印有数值时直接填 `lower`/`q1`/`median`/`q3`/`upper`/`outliers`）。
