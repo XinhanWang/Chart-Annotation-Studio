@@ -6,7 +6,7 @@ const FOREST_ROLE_NAMES={study:'普通研究',subtotal:'分组汇总',overall:'�
 function forestColumns(p){
   const {groups,roles,series}=forestFlags(p);
   return ['category',...(groups?['group']:[]),...(roles?['role']:[]),...(series?['series']:[]),
-    ...FOREST_FIELDS,'weight','lower_clipped','upper_clipped'];
+    ...FOREST_FIELDS,'weight','lower_clipped','upper_clipped',...(p.forest.extraEnabled?['extra_value']:[])];
 }
 function forestCell(row,i,key,flags){
   const attrs=`data-i="${i}" data-key="${key}" aria-label="第 ${i+1} 行 ${columnNames[key]}"`;
@@ -23,13 +23,31 @@ function forestCell(row,i,key,flags){
   let value=key==='category'?categoryName(p,row._categoryKey):row[key];
   if(key==='category'&&value===UNNAMED_CATEGORY)value='';
   if(key==='weight'&&finite(value))value=shiftDecimal(value,2)+'%';
-  const text=key==='category';
+  const text=key==='category'||key==='extra_value';
   return `<td><input ${attrs} value="${esc(value)}"${text?'':' inputmode="decimal"'}${key==='weight'?' placeholder="25%"':''}></td>`;
+}
+function setForestExtra(row,raw){
+  const text=raw.trim();
+  if(!text){delete row.extra_value;return;}
+  const numeric=text.replace(/^−/,'-');
+  const value=Number(numeric);
+  row.extra_value=/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(numeric)&&finite(value)?value:text;
+}
+function pasteForestExtras(e){
+  if(!isForest(p)||!p.forest.extraEnabled||e.target.dataset.key!=='extra_value')return;
+  const raw=e.clipboardData?.getData('text/plain');
+  if(!raw||!/[\r\n\t]/.test(raw))return;
+  e.preventDefault();
+  const cells=raw.replace(/\r\n?/g,'\n').replace(/\n$/,'').split(/[\n\t]/);
+  const start=Number(e.target.dataset.i);
+  if(start+cells.length>p.rows.length){toast('附加值超出剩余记录数，请先增加记录或缩短粘贴内容');return;}
+  change(()=>cells.forEach((value,i)=>setForestExtra(p.rows[start+i],value)));
 }
 function editForestCell(index,key,input){
   if(!key||!p.rows[index])return;
   if(!change(()=>{
     const row=p.rows[index],working=!!forestNextField(row);
+    if(key==='extra_value'){setForestExtra(row,input.value);return;}
     if(key==='category'){
       if(forestFlags(p).series){row._categoryKey=input.value;row.category=categoryName(p,input.value);}
       else renameObject(p,'category',row._categoryKey,barCategoryLabel(input.value.trim()));
@@ -187,6 +205,9 @@ function syncForestForm(){
   if(flags.groups)$('forestGroups').value=forestGroupNames(p).join('\n');
   for(const input of $('categoryObjects').querySelectorAll('[data-category]'))
     if(input.value===UNNAMED_CATEGORY){input.value='';input.placeholder='未命名';}
+  $('forestExtraEnabled').checked=!!p.forest.extraEnabled;
+  $('forestExtraTitle').parentElement.hidden=!p.forest.extraEnabled;
+  $('forestExtraTitle').value=p.forest.extraTitle??'';
   $('forestCount').value=p.categoryObjects.length||'';
   $('forestOffset').checked=p.forest.offset;
   $('forestSeriesMark').value=p.forest.seriesMark;
@@ -218,6 +239,9 @@ function syncForestAssist(){
      <button type="button" data-remove-forest-ref="${i}" aria-label="删除参考线 ${i+1}">×</button>`).join('');
 }
 function bindForestTools(){
+  $('forestExtraEnabled').onchange=e=>change(()=>p.forest.extraEnabled=e.target.checked,{form:true});
+  $('forestExtraTitle').onchange=e=>change(()=>p.forest.extraTitle=e.target.value.trim(),{form:true});
+  $('tableBody').addEventListener('paste',pasteForestExtras);
   $('forestSetCount').onclick=resizeForest;
   $('forestApplyGroups').onclick=()=>change(()=>{
     const names=parseObjectNames($('forestGroups').value);

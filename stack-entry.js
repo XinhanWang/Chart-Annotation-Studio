@@ -1,4 +1,4 @@
-// Opt-in stack calibration and observation modes. Legacy stacks keep their original path.
+// Stack calibration, observation modes and ordinary stack data entry.
 const STACK_ENTRY_MODES=['absolute','percent','dual'];
 const stackEntryMode=p=>p.stackEntry?.mode??(isPercentStack(p)||p.percentLabels?.[valueAxis(p)]?'percent':'absolute');
 const stackEntryPercent=p=>stackEntryMode(p)!=='absolute';
@@ -315,6 +315,7 @@ function recordStackEntryPoint(raw){
   if(!points.length&&p.stackEntry.geometry[category]?.calibration===calibration&&
       p.stackEntry.draft!==draft)throw Error('整柱已标注，请选择「开始取点 / 重测」');
   const pt=stackEntryPoint(raw,points[0]),axis=valueAxis(p),direction=stackEntryDirection(p);
+  if(calibration==='axis')pixelCalibration(pt[axis],p.axes[axis]);
   if(points.length){
     const previous=calibration==='ratio'&&points.length===2?points[0]:points.at(-1);
     if(direction*(pt[axis]-previous[axis])<=0||
@@ -462,4 +463,235 @@ function bindStackEntryTools(){
     p.stackEntry.draft={...stackEntryCapture(),points:[]};
     setTool('point');
   });
+}
+
+// Match repeated names one occurrence at a time. A single edited input only
+// replaces its own series, including when the new label already exists.
+function matchStackSeries(project,names){
+  const byName=new Map();
+  for(const item of project.series){
+    const name=String(item.name).trim();
+    if(!byName.has(name))byName.set(name,[]);
+    byName.get(name).push(item);
+  }
+  return names.map(name=>byName.get(name)?.shift());
+}
+
+function refreshStackRanks(project){
+  if(!project.rows.some(r=>present(r.stack_order)))return;
+  const ranks=new Map(project.series.map((s,i)=>[s.key,i]));
+  for(const row of project.rows)row.stack_order=ranks.get(identity(row));
+}
+
+function applyStackSeries(project,names,matches){
+  const removed=new Set(project.series.filter(s=>!matches.includes(s)).map(s=>s.key));
+  const changed=matches.length!==project.series.length||matches.some((s,i)=>s!==project.series[i]);
+  if(!changed)return;
+  const retained=matches.filter(Boolean);
+  project.series=matches.map((s,i)=>{
+    if(s)return s;
+    const added=newObject({...project,series:retained},'series',names[i]);
+    retained.push(added);
+    return added;
+  });
+  const keep=project.rows.flatMap((row,i)=>removed.has(identity(row))?[]:[i]);
+  project.rows=keep.map(i=>project.rows[i]);
+  if(project.evidence)project.evidence=keep.map(i=>project.evidence[i]);
+  refreshStackRanks(project);
+  const a=project.assist;
+  if(a){
+    delete a.percentStackEndpoint;
+    delete a.stackPendingEnd;
+    if(removed.has(a.series))a.series=project.series[0].key;
+  }
+  const discarded=new Set();
+  for(const category of project.categoryObjects)for(const key of removed){
+    const code=stackEntryCode(category.key,key);
+    discarded.add(code);
+    delete a?.skippedStackSegments?.[code];
+  }
+  if(project.stackRowOrder)project.stackRowOrder=project.stackRowOrder.filter(key=>!discarded.has(key));
+}
+
+function editStackSeriesNames(names,matches=matchStackSeries(p,names)){
+  if(!names.length){toast('至少保留一个系列');return false;}
+  const retained=new Set(matches.filter(Boolean).map(s=>s.key));
+  const count=p.rows.filter(row=>!retained.has(identity(row))).length;
+  if(count&&!confirm('将移除 '+(p.series.length-retained.size)+' 个不再使用的系列及其 '+count+' 条记录。继续？'))return false;
+  return change(()=>{
+    applyStackSeries(p,names,matches);
+    selected=-1;pendingStart=null;
+  },{form:true});
+}
+
+// Ordinary stacks can mix imported ranks with new measurements and typed amounts.
+function completeStackRanks(project){
+  const rows=project.rows;
+  if(!rows.some(r=>present(r.stack_order))||rows.every(r=>present(r.stack_order)))return;
+  const known=new Map(),used=new Map();
+  for(const row of rows){
+    const category=categoryIdentity(row);
+    if(!used.has(category))used.set(category,new Set());
+    if(!present(row.stack_order))continue;
+    used.get(category).add(row.stack_order);
+    known.set(identity(row),row.stack_order);
+  }
+  for(const row of rows){
+    if(present(row.stack_order))continue;
+    const series=identity(row),occupied=used.get(categoryIdentity(row));
+    let rank=known.get(series)??project.series.findIndex(s=>s.key===series);
+    if(occupied.has(rank))rank=0;
+    while(occupied.has(rank))rank++;
+    row.stack_order=rank;
+    occupied.add(rank);
+    if(!known.has(series))known.set(series,rank);
+  }
+}
+
+// Empty slots are editor targets, never observations. Reordering changes only their display numbers.
+function categorySeriesSlots(){
+  const byKey=new Map();
+  p.rows.forEach((row,i)=>{
+    const key=stackEntryCode(categoryIdentity(row),identity(row));
+    if(!byKey.has(key))byKey.set(key,[]);
+    byKey.get(key).push(i);
+  });
+  return p.categoryObjects.flatMap(c=>p.series.flatMap(s=>{
+    const key=stackEntryCode(c.key,s.key);
+    return (byKey.get(key)??[-1]).map(i=>({key,i,category:c.key,series:s.key}));
+  }));
+}
+function stackGridSlots(){
+  const slots=categorySeriesSlots();
+  if(p.stackRowOrder){
+    const order=new Map(p.stackRowOrder.map((key,i)=>[key,i]));
+    slots.sort((a,b)=>(order.get(a.key)??order.size)-(order.get(b.key)??order.size));
+  }
+  return slots;
+}
+// Canvas pointer moves reuse the numbering of the last rendered table.
+let stackDisplayNumbers=[];
+function renderStackGrid(keepInputs=false){
+  const slots=stackGridSlots(),body=$('tableBody');
+  stackDisplayNumbers=[];
+  if(!keepInputs||body.rows.length!==slots.length){
+    $('tableHead').innerHTML='<tr><th>编号 / 调序</th><th>类别</th><th>系列</th><th>段值</th><th>状态</th><th>操作</th><th>段起点</th><th>段终点</th></tr>';
+    body.innerHTML=slots.map(({category,series},j)=>{
+      const label=categoryName(p,category),name=label===UNNAMED_CATEGORY?'未命名':label;
+      const input=field=>`<input type="text" inputmode="decimal" data-key="${field}" aria-label="第${j+1}行 ${columnNames[field]}" placeholder="—">`;
+      return `<tr data-stack-slot="${j}"><td>${j+1}
+        <button class="small" data-shift="-1" title="上移编号" ${j?'':'disabled'}>↑</button>
+        <button class="small" data-shift="1" title="下移编号" ${j===slots.length-1?'disabled':''}>↓</button></td>
+        <td>${esc(name)} <small>C${p.categoryObjects.findIndex(c=>c.key===category)+1}</small></td>
+        <td>${esc(seriesName(p,series))} <small>S${p.series.findIndex(s=>s.key===series)+1}</small></td>
+        <td>${input('value')}</td><td data-status></td>
+        <td><button class="small" data-stack-empty></button> <button class="small" data-stack-measure>取点</button></td>
+        <td>${input('start')}</td><td>${input('end')}</td></tr>`;
+    }).join('');
+  }
+  const a=assist();
+  slots.forEach((slot,j)=>{
+    const tr=body.rows[j],i=slot.i,row=p.rows[i],empty=!row&&skippedStackTarget(slot);
+    if(row){
+      tr.dataset.row=i;
+      stackDisplayNumbers[i]=j+1;
+    }else delete tr.dataset.row;
+    tr.classList.toggle('selected',row?i===selected:selected<0&&slot.key===percentTargetKey(a));
+    tr.querySelector('[data-status]').textContent=empty?'已标空':!finite(row?.value)?'待填写':p.evidence?.[i]?.pixel?'已测量':'已录入';
+    tr.querySelector('[data-stack-empty]').textContent=empty?'取消标空':'标空';
+    for(const input of tr.querySelectorAll('[data-key]')){
+      input.dataset.i=j;
+      input.value=row?.[input.dataset.key]??'';
+    }
+  });
+  $('countBadge').textContent=p.rows.length+' 条记录 / '+slots.length+' 个位置';
+  syncHistoryControls();
+}
+function selectStackSlot(tr){
+  const slot=stackGridSlots()[+tr.dataset.stackSlot],a=assist();
+  if(percentTargetKey(a)!==slot.key){
+    pendingStart=null;
+    delete a.percentStackEndpoint;
+  }
+  a.category=slot.category;a.series=slot.series;
+  selected=slot.i;selectedHandle='pixel';
+  return slot;
+}
+function clickStackCell(event){
+  const tr=event.target.closest('[data-stack-slot]');
+  if(!tr)return;
+  const slot=selectStackSlot(tr),button=event.target.closest('button');
+  if(button?.hasAttribute('data-shift')){
+    const j=+tr.dataset.stackSlot,k=j+Number(button.dataset.shift);
+    change(()=>{
+      const order=stackGridSlots().map(s=>s.key);
+      [order[j],order[k]]=[order[k],order[j]];
+      p.stackRowOrder=order;
+    });
+    return;
+  }
+  if(button?.hasAttribute('data-stack-empty')){
+    change(()=>{
+      resetStackCapture(slot);
+      if(skippedStackTarget(slot))clearStackSkip(slot);
+      else{
+        if(slot.i>=0)removeStackObservation(slot.i);
+        (assist()[stackSkipField()]??={})[slot.key]=true;
+      }
+    });
+    return;
+  }
+  if(button?.hasAttribute('data-stack-measure')){
+    const a=assist();
+    a.percentStackEndpoint={target:slot.key,field:percentStackEndpoint(a)};
+    setTool('point');
+  }
+  if(event.target.dataset.key==='start')selectedHandle='startPixel';
+  for(const row of $('tableBody').rows)row.classList.toggle('selected',row===tr);
+  syncAssist();draw();
+}
+function resetStackCapture(slot){
+  pendingStart=null;
+  delete p.assist.percentStackEndpoint;
+  if(p.assist.stackPendingEnd?.target===slot.key)delete p.assist.stackPendingEnd;
+}
+function removeStackObservation(i){
+  p.rows.splice(i,1);
+  p.evidence?.splice(i,1);
+  selected=-1;
+}
+function editStackCell(input){
+  const field=input.dataset.key,raw=input.value.trim(),printed=printedPercent(raw);
+  const value=raw===''?null:printed??Number(raw);
+  if(value!==null&&!finite(value)){toast('请输入有限数值或百分比');renderStackGrid(true);return;}
+  const slot=selectStackSlot(input.closest('tr'));
+  change(()=>{
+    resetStackCapture(slot);
+    if(value===null&&field==='value'){
+      if(slot.i>=0)removeStackObservation(slot.i);
+      return;
+    }
+    if(value===null&&slot.i<0)return;
+    clearStackSkip(slot);
+    const i=slot.i<0?stackEntryAddObservation(slot.category,slot.series):slot.i;
+    selected=i;
+    const row=p.rows[i];
+    recordTablePercent(row,field,printed===null?null:valueAxis(p));
+    if(field==='value'){
+      row.value=value;
+      if(p.stackEndpointMode==='explicit'&&finite(row.start))row.end=row.start+value;
+      else{
+        delete row.start;delete row.end;
+        clearMeasuredField(row,'start');clearMeasuredField(row,'end');
+      }
+    }else{
+      if(value===null)delete row[field];else row[field]=value;
+      if(finite(row.start)&&finite(row.end)){
+        clearMeasuredField(row,'value');
+        updateStackAmount(row);
+      }
+    }
+    (p.evidence??=[])[i]={role:'transcribed',source:'manual_edit'};
+  },{keepTable:true});
+  renderStackGrid(true);
 }

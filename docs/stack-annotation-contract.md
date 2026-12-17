@@ -1,5 +1,11 @@
 # Ordinary stacked bars
 
+普通横向和纵向堆叠柱图按类别与系列自动列出所有位置。可以直接填写段值，或点击该行的「取点」测量。手填段值会解除该段的像素绑定，重新校准时保留手填值。填入 0 表示真实零值，清空段值恢复待填写状态。「标空」移除该段记录并跳过该位置，可以撤销，也可以直接补填或重新取点。待填写和已标空的位置均不生成 GT 观测。
+
+批量应用系列名称时按名称保留数据、颜色和测量点，重名系列按出现顺序逐个匹配。新系列留空。移除或改名会清除旧系列在所有类别下的记录，之后重新添加同名系列也从空行开始。
+
+行首 ↑ ↓ 调整表格及画布的编号，随工程保存。要改变图中实际堆叠顺序，请调整系列列表。补录时优先沿用同一系列已有的堆叠序号，手填或从 GT 导入的段值可以没有测量端点。
+
 Vertical stacks use x categories from left to right; within each category, data.values runs from the lowest visible segment to the highest. Horizontal stacks (barh_stack) use y categories from top to bottom; within each category, data.values runs from the leftmost segment to the rightmost. Axis reversal affects physical order, not source values.
 
 value is the segment amount, not its cumulative endpoint. Measurement records and project backups may keep start/end, with value = end - start. For ordinary zero-based stacks, the compact GT panel, single-file export and ZIP export all use category, value, stack_order, series (plus identity fields only when needed), stack: zero and order bound to stack_order. Measurement endpoints are not copied into that GT. Historical endpoint GT is converted to this canonical form when its boundaries match cumulative segment amounts. Only an explicitly imported non-zero origin or non-cumulative interval GT that requires endpoints retains the explicit start/end form allowed by the specification; it omits stack_order and binds end/start to the value axis/value-axis-2. Shared boundaries must agree exactly.

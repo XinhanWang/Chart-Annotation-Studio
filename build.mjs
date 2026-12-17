@@ -13,7 +13,7 @@ const promptText=(await read('prompts/chart-preannotation-prompt.md')).replaceAl
 const promptB64=Buffer.from(promptText,'utf8').toString('base64');
 const preannotateScript=(await read('tools/preannotate/preannotate.py')).replaceAll('\r\n','\n').replace('__EMBEDDED_PROMPT_B64__',()=>promptB64);
 const preannotateValidator=(await read('tools/preannotate/validate_studio.cjs')).replaceAll('\r\n','\n');
-const app=(await Promise.all(['radar.js','radar-tools.js','smooth.js','color-calibration.js','bubble-layout.js','bubble.js','forest.js','forest-tools.js','stack-entry.js','mosaic.js','mosaic-tools.js','ai-preannotation.js','studio.js'].map(read))).join('\n').replaceAll('\r\n','\n')
+const app=(await Promise.all(['violin.js','violin-tools.js','radar.js','radar-tools.js','smooth.js','color-calibration.js','bubble-layout.js','bubble.js','forest.js','forest-tools.js','stack-entry.js','mosaic.js','mosaic-tools.js','ai-preannotation.js','record-selection.js','studio.js'].map(read))).join('\n').replaceAll('\r\n','\n')
   .replace('__AI_PREANNOTATION_PROMPT__',()=>JSON.stringify(promptText))
   .replace('__AI_PREANNOTATION_SCRIPT_B64__',()=>JSON.stringify(Buffer.from(preannotateScript,'utf8').toString('base64')))
   .replace('__AI_PREANNOTATION_VALIDATOR_B64__',()=>JSON.stringify(Buffer.from(preannotateValidator,'utf8').toString('base64')));

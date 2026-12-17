@@ -228,6 +228,7 @@ function advanceBubble(index){
 const bubbleMaxRadius=()=>Math.hypot(image.width,image.height)*2;
 
 function setBubbleCenter(row,evidence,point){
+  for(const axis of bubbleNumericAxes(p))pixelCalibration(point[axis],p.axes[axis]);
   Object.assign(row,bubbleMeasureCategories(p,row,point));
   for(const axis of bubbleNumericAxes(p)){row[axis]=null;clearMeasuredField(row,axis);}
   evidence.pixel={...point};
@@ -382,9 +383,9 @@ function drawBubbleGuides(mark){
   const cal=p.bubble.calibration;
   drawBubbleColorGuides(mark);
   if(tool==='bubble-category'||tool==='point')for(const axis of bubbleNominalAxes(p)){
-    for(const category of p.bubble.categories[axis])if(finite(category.pixel)){
+    for(const [i,category] of p.bubble.categories[axis].entries())if(finite(category.pixel)){
       const point=axis==='x'?{x:category.pixel,y:image.height-10}:{x:10,y:category.pixel};
-      mark(point,'#168179',category.name);
+      mark(point,'#168179',canvasCategoryLabel(category.name,axis.toUpperCase()+(i+1)));
     }
   }
   function circle(point,radius,color){
@@ -405,7 +406,7 @@ function drawBubbleGuides(mark){
     ctx.strokeRect(a.x,a.y,b.x-a.x,b.y-a.y);ctx.restore();
   }
   if(tool!=='point'&&p.bubble.mode==='calibrated')cal.references.forEach((ref,i)=>{
-    circle(ref.center,ref.radius,'#e85b35');mark(ref.center,'#e85b35','参考圆 '+(i+1));
+    circle(ref.center,ref.radius,'#e85b35');mark(ref.center,'#e85b35','R'+(i+1));
     ref.points?.forEach((point,j)=>{
       if(point.x!==ref.center?.x||point.y!==ref.center?.y)mark(point,'#e85b35',`${i+1}.${j+1}`);
     });
@@ -822,7 +823,7 @@ function drawBubbleColorGuides(mark){
     ctx.strokeRect(a.x,a.y,b.x-a.x,b.y-a.y);ctx.restore();
   }
   if(start)mark(start,'#168179','色条');
-  anchors.forEach((anchor,i)=>mark(anchor.point,'#e85b35','色标 '+(i+1)));
+  anchors.forEach((anchor,i)=>mark(anchor.point,'#e85b35','色'+(i+1)));
 }
 
 function syncBubbleColorControls(){
