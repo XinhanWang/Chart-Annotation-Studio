@@ -1,4 +1,7 @@
 // Forest projects use the same stable category/series object keys as categorical charts.
+const forestExtraText=gt=>gt.layer.find(l=>markType(l.mark)==='text')?.encoding?.text;
+const forestRules=layers=>layers.slice(2).filter(l=>markType(l.mark)==='rule');
+const validForestExtra=value=>finite(value)||typeof value==='string'&&!!value.trim();
 const FOREST_FIELDS=['value','lower','upper'];
 const FOREST_ROLES=['study','subtotal','overall'];
 const forestSummary=row=>row.role==='subtotal'||row.role==='overall';
@@ -28,6 +31,8 @@ function checkForestProject(p){
   if(!p.forest||!Array.isArray(p.forest.references)||p.forest.references.some(ref=>!ref||!finite(ref.value))||
     !['color','shape','both'].includes(p.forest.seriesMark)||typeof p.forest.offset!=='boolean'||
     !Array.isArray(p.categoryObjects))fail();
+  if(p.forest.extraEnabled!==undefined&&typeof p.forest.extraEnabled!=='boolean'||
+     p.forest.extraTitle!==undefined&&typeof p.forest.extraTitle!=='string')fail();
   const names=p.forest.groupNames;
   if(names!==undefined&&(!Array.isArray(names)||names.some(name=>typeof name!=='string'||!name.trim())))fail();
   const keys=objects=>{
@@ -63,6 +68,8 @@ function validateForest(p,issue){
     if(finite(row.lower)&&row.lower>row.value||finite(row.upper)&&row.upper<row.value)
       fail('区间必须满足 lower ≤ value ≤ upper');
     if(row.role!==undefined&&!FOREST_ROLES.includes(row.role))fail('统计角色无效');
+    if(p.forest.extraEnabled&&present(row.extra_value)&&!validForestExtra(row.extra_value))
+      fail('附加值必须为有限数值或文本');
     if(row.weight!==undefined&&(!finite(row.weight)||row.weight<0))fail('权重必须为非负数');
   }
 }
@@ -84,7 +91,8 @@ function makeForestSpec(p,observation){
       ...(summaries?{role:row.role??'study'}:{}),
       ...(row.role!=='overall'&&present(row.group)?{group:row.group}:{}),
       ...(present(series)?{series}:{}),...(finite(row.weight)?{weight:row.weight}:{}),
-      ...(row.lower_clipped?{lower_clipped:true}:{}),...(row.upper_clipped?{upper_clipped:true}:{})},row);
+      ...(row.lower_clipped?{lower_clipped:true}:{}),...(row.upper_clipped?{upper_clipped:true}:{}),
+      ...(settings.extraEnabled&&present(row.extra_value)?{extra_value:row.extra_value}:{})},row);
   });
   const nominal=field=>({field,type:'nominal',sort:null});
   const withSeries=values.some(row=>present(row.series)), firstSeries=new Map();
@@ -108,7 +116,9 @@ function makeForestSpec(p,observation){
     }),
     layer:[{mark:{type:'point'}},
       {mark:{type:'errorbar'},encoding:{x:{field:'lower',type:'quantitative'},x2:{field:'upper'}}},
-      ...settings.references.map(ref=>({mark:{type:'rule'},encoding:{x:{datum:ref.value,type:'quantitative'}}}))],
+      ...settings.references.map(ref=>({mark:{type:'rule'},encoding:{x:{datum:ref.value,type:'quantitative'}}})),
+      ...(settings.extraEnabled?[{mark:{type:'text'},encoding:{text:{field:'extra_value',type:'nominal',
+        ...(settings.extraTitle?.trim()?{title:settings.extraTitle.trim()}:{})}}}]:[])],
     usermeta:{chartType:'forest'}
   };
 }
@@ -117,7 +127,7 @@ function mapForestPercentExtras(spec,p){
   const scale=spec.encoding.x.scale;
   const exact=(value,saved)=>saved?.displayed===value?saved.original:shiftDecimal(value,-2);
   if(scale?.domain)scale.domain=scale.domain.map((value,i)=>exact(value,p.forest.domainExact?.[i]));
-  for(const [i,layer] of spec.layer.slice(2).entries()){
+  for(const [i,layer] of forestRules(spec.layer).entries()){
     const x=layer.encoding.x;
     x.datum=exact(x.datum,p.forest.references[i].exact);
   }
@@ -126,18 +136,24 @@ function importForestSpec(s,preferredKind,flags,originalRows){
   const e=s.encoding, rows=s.data?.values, layers=s.layer;
   const fail=message=>{throw Error('森林图：'+message);};
   const maps=(def,field,type)=>def?.field===field&&def?.type===type;
+  const texts=Array.isArray(layers)?layers.slice(2).filter(l=>markType(l?.mark)==='text'):[];
+  const extra=texts[0]?.encoding?.text;
+  if(texts.length&&(texts.length!==1||!maps(extra,'extra_value','nominal')||
+    Object.keys(texts[0].encoding).length!==1||extra.title!==undefined&&typeof extra.title!=='string'))
+    fail('只支持一个 extra_value 附加文本列');
   if(!Array.isArray(rows)||!rows.length||!Array.isArray(layers)||layers.length<2||
     !maps(e?.x,'value','quantitative')||!['category','category_id'].includes(e?.y?.field)||e.y.type!=='nominal'||
     markType(layers[0]?.mark)!=='point'||Object.keys(layers[0]?.encoding??{}).length||
     markType(layers[1]?.mark)!=='errorbar'||!maps(layers[1].encoding?.x,'lower','quantitative')||
     layers[1].encoding?.x2?.field!=='upper'||
-    layers.slice(2).some(layer=>markType(layer?.mark)!=='rule'||layer.encoding?.x?.type!=='quantitative'||
-      !finite(layer.encoding?.x?.datum)||Object.keys(layer.encoding).length!==1)||
+    layers.slice(2).some(layer=>layer!==texts[0]&&(markType(layer?.mark)!=='rule'||layer.encoding?.x?.type!=='quantitative'||
+      !finite(layer.encoding?.x?.datum)||Object.keys(layer.encoding).length!==1))||
     s.transform||layers.some(layer=>layer.data||layer.transform)||
     Object.keys(e).some(key=>!['x','y','color','shape','yOffset','size'].includes(key))||
     ['color','shape','yOffset'].some(key=>e[key]&&!maps(e[key],'series','nominal'))||
     e.size&&!maps(e.size,'weight','quantitative'))fail('共享编码或图层结构无效');
   const fields=new Set(['category','category_id','series','role','group','weight','lower_clipped','upper_clipped',...FOREST_FIELDS]);
+  if(extra)fields.add('extra_value');
   if(rows.some(row=>!row||typeof row!=='object'||Object.keys(row).some(key=>!fields.has(key))||
     ['category','category_id','series','group'].some(key=>row[key]!=null&&typeof row[key]!=='string')||
     e.y.field==='category_id'&&!present(row.category_id)))fail('数据字段或类别身份无效');
@@ -160,7 +176,8 @@ function importForestSpec(s,preferredKind,flags,originalRows){
     if(flags.x)p.forest.domainExact=scale.domain.map(exact);
   }
   if(scale.zero===false)p.forest.zero=false;
-  p.forest.references=layers.slice(2).map(({encoding:{x:{datum}}})=>({
+  if(extra)Object.assign(p.forest,{extraEnabled:true,extraTitle:extra.title??''});
+  p.forest.references=forestRules(layers).map(({encoding:{x:{datum}}})=>({
     value:display(datum),...(flags.x?{exact:exact(datum)}:{})}));
   p.forest.offset=!!e.yOffset;
   p.forest.seriesMark=e.shape?(e.color?'both':'shape'):'color';
@@ -181,6 +198,7 @@ function importForestSpec(s,preferredKind,flags,originalRows){
     if(cat.name!==category)fail('同一个类别 ID 关联不同名称');
     cat.seriesSeen.add(input.series);
     const row={category,_categoryKey:cat.key,value:input.value,lower:input.lower,upper:input.upper};
+    if(extra&&present(input.extra_value))row.extra_value=input.extra_value;
     if(flags.x)for(const key of FOREST_FIELDS){
       const original=originalRows[i][key], displayed=row[key];
       if(finite(displayed)&&shiftDecimal(displayed,-2)!==original)
@@ -226,11 +244,22 @@ function forestSeriesOrder(rows){
   return ordered;
 }
 
+// The pinned table exporter reads titles from X/Y bindings. Adapt a copy
+// for CSV/Markdown only, including the header when every value is absent.
+function forestTableSpec(gt){
+  const text=forestExtraText(gt);
+  if(!text)return gt;
+  const values=gt.data.values.map(row=>({...row,extra_value:row.extra_value??null}));
+  const layer=gt.layer.map(l=>l.encoding?.text===text?{...l,encoding:{x:text}}:l);
+  return {...gt,data:{values},layer};
+}
+
 function forestPreview(gt,p){
   const {x,y,color,shape,yOffset,size}=gt.encoding;
   const values=gt.data.values, series=yOffset?forestSeriesOrder(values):unique(values.map(row=>row.series).filter(present));
   const seriesIndices=new Map(series.map((name,i)=>[name,i]));
-  const references=gt.layer.slice(2).map(layer=>layer.encoding.x.datum);
+  const extra=forestExtraText(gt);
+  const references=forestRules(gt.layer).map(layer=>layer.encoding.x.datum);
   const labels=[], headings=[], positions=new Map();
   let group;
   for(const row of values){
@@ -244,9 +273,22 @@ function forestPreview(gt,p){
       positions.set(key,labels.length);
     }
   }
+  // Separate coincident series in the preview when they need distinct text rows.
+  const slots=new Map();
+  let rowHeight=29;
+  if(extra&&yOffset)rowHeight=Math.max(rowHeight,22*series.length);
+  if(extra&&!yOffset)for(const row of values){
+    const key=row.category_id??row.category;
+    if(!slots.has(key))slots.set(key,{count:0,next:0});
+    const slot=slots.get(key);
+    slot.count++;
+    rowHeight=Math.max(rowHeight,22*slot.count);
+  }
   const rows=values.map(row=>{
     const index=seriesIndices.get(row.series);
-    const offset=yOffset&&index!==undefined?((index+0.5)/series.length-0.5)*0.78:0;
+    const group=slots.get(row.category_id??row.category);
+    const offset=yOffset&&index!==undefined?((index+0.5)/series.length-0.5)*0.78:
+      group?.count>1?((group.next++ + 0.5)/group.count-0.5)*0.78:0;
     return {...row,_y:positions.get(row.category_id??row.category)+offset};
   });
   const clipped=rows.some(row=>row.lower_clipped||row.upper_clipped);
@@ -314,6 +356,15 @@ function forestPreview(gt,p){
     add(arrows[key],{type:'point',filled:true,opacity:1,size:55,shape:left?'triangle-left':'triangle-right',
       xOffset:left?4:-4},{x:xDef('_x')});
   }
-  return { ...(gt.title!==undefined?{title:gt.title}:{}),width:320,height:Math.max(90,labels.length*29),
-    layer:layers,config:{view:{stroke:null}} };
+  if(extra){
+    const mark={type:'text',align:'left',dx:14,fontSize:12};
+    const right={value:'width'};
+    layers.push({data:{values:rows.filter(row=>present(row.extra_value))},mark,
+      encoding:{x:right,y:yDef,text:{field:'extra_value',type:'nominal'}}});
+    if(extra.title)layers.push({data:{values:[{heading:extra.title}]},
+      mark:{...mark,fontWeight:'bold',baseline:'bottom',dy:-6},
+      encoding:{x:right,y:{value:0},text:{field:'heading',type:'nominal'}}});
+  }
+  return { ...(gt.title!==undefined?{title:gt.title}:{}),width:320,height:Math.max(90,labels.length*rowHeight),
+    layer:layers,config:{view:{stroke:null},...(extra?{legend:{orient:'bottom'}}:{})} };
 }

@@ -422,7 +422,7 @@ function drawMosaic(mark){
   for(const marker of mosaicMarkers()){
     const {pt,index,level,category}=marker;
     if(level==='calibration'){
-      mark(pt,'#007bea',(marker.calibrationLevel==='primary'?'一级':'二级')+'校准 '+(index+1),matches(marker));
+      mark(pt,'#007bea',(marker.calibrationLevel==='primary'?'Ⅰ':'Ⅱ')+'·'+(index+1),matches(marker));
       continue;
     }
     const color=level==='secondary'?'#e8590c':'#008b7e';

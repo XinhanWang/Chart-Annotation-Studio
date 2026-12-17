@@ -43,6 +43,9 @@ function syncRadarForm(){
   $('radarDomainMin').value=r.domain[0]??'';
   $('radarDomainMax').value=r.domain[1]??'';
   $('radarDomainMin').disabled=isPolarBar(p);
+  $('radarScaleLabel').hidden=isPolarBar(p);
+  $('radarScaleType').value=radarLog(p)?'log':'linear';
+  $('radarZero').disabled=radarLog(p);
   $('radarZero').checked=r.centerZero;
   $('radarTick1').disabled=r.centerZero;
   $('radarTickValue1').disabled=r.centerZero;
@@ -70,7 +73,10 @@ function syncRadarAssist(){
   const i=targetIndex({category,series}),row=p.rows[i];
   $('radarRetake').disabled=!image||!category||!series||!!row&&finite(row.value)&&!p.evidence?.[i]?.pixel;
   let calibration;
-  try{radarCalibration(p);calibration='径向刻度已校准';}catch(e){calibration=e.message;}
+  try{
+    const axis=radarCalibration(p);
+    calibration='径向刻度已校准'+(polar?'':radarReversed(axis)?'（反向）':'（正向）');
+  }catch(e){calibration=e.message;}
   $('radarCalibrationStatus').textContent=calibration;
   if(!polar)return;
   $('radarStackCategory').textContent=categoryName(p,category)??'';
@@ -200,6 +206,12 @@ function bindRadarTools(){
     if(xs.some(raw=>raw==='')||!finite(x)||!finite(y))throw Error('请输入两个有限的圆心坐标');
     p.radar.center={x,y};p.radar.centerPoints=[];recalculateRadar(p);
   },{form:true});
+  $('radarScaleType').onchange=e=>calibrateChange(()=>{
+    if(isPolarBar(p))return;
+    p.radar.scaleType=e.target.value;
+    if(radarLog(p))p.radar.centerZero=false;
+    recalculateRadar(p);
+  },{form:true});
   $('radarZero').onchange=e=>calibrateChange(()=>{p.radar.centerZero=e.target.checked;recalculateRadar(p);},{form:true});
   $('radarPercent').onchange=e=>calibrateChange(()=>{
     (p.percentLabels??={}).y=e.target.checked;
@@ -278,8 +290,9 @@ function drawRadarGuides(mark){
         ctx.setLineDash([6/zoom,4/zoom]);
         segment(center,{x:center.x+radius*Math.cos(angle),y:center.y+radius*Math.sin(angle)});
         ctx.setLineDash([]);
+        if(!showAnnotationLabels())return;
         ctx.font=`${12/zoom}px sans-serif`;ctx.fillStyle=ctx.strokeStyle;
-        ctx.fillText(category.name,center.x+28/zoom*Math.cos(angle),center.y+28/zoom*Math.sin(angle));
+        ctx.fillText(canvasCategoryLabel(category.name,'C'+(i+1)),center.x+28/zoom*Math.cos(angle),center.y+28/zoom*Math.sin(angle));
       });
     }
     mark(center,'#f05c35',r.centerZero?'圆心 / 0':'圆心',true);

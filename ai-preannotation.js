@@ -172,7 +172,7 @@ function aiApplyAxes(proj, raw, geom, warnings) {
 
 function aiBuildSeriesAndCategories(proj, raw) {
   const dataArr = Array.isArray(raw.data) ? raw.data : [];
-  const multi = proj.kind.endsWith('_n') || isStack(proj) || isRadarStack(proj) || hasLayerOrder(proj);
+  const multi = splitViolin(proj) || proj.kind.endsWith('_n') || isStack(proj) || isRadarStack(proj) || hasLayerOrder(proj);
   // Build series list
   let seriesDefs = [];
   if (Array.isArray(raw.series) && raw.series.length) {
@@ -189,7 +189,7 @@ function aiBuildSeriesAndCategories(proj, raw) {
   proj.series = seriesDefs.map((s, i) => {
     const obj = {
       key: newKey('series'),
-      name: s.name || `Series ${i + 1}`,
+      name: isViolin(proj) ? barCategoryLabel(s.name) : s.name || `Series ${i + 1}`,
       color: SERIES_COLORS[i % SERIES_COLORS.length]
     };
     if (isComposite(proj)) obj.role = s.role === 'line' ? 'line' : 'bar';
@@ -200,7 +200,7 @@ function aiBuildSeriesAndCategories(proj, raw) {
 
   // Build categories list
   const field = categoryField(proj);
-  const needsCategories = isBar(proj) || isBox(proj) || isPie(proj) || isRadar(proj) || isForest(proj) ||
+  const needsCategories = isViolin(proj) || isBar(proj) || isBox(proj) || isPie(proj) || isRadar(proj) || isForest(proj) ||
     isNominalArea(proj) || !!lineCategoryAxis(proj) || proj.xType === 'ordinal';
   if (needsCategories) {
     let catNames = [];
@@ -363,7 +363,9 @@ function importAiPreannotation(raw, { imageWidth, imageHeight, imageElement } = 
   const geom = aiPointFactory(raw, imageWidth, imageHeight);
 
   // Special chart families handled cleanly with native structures
-  if (isHeatmap(proj)) {
+  if (isViolin(proj)) {
+    aiImportViolin(proj, raw, geom, warnings);
+  } else if (isHeatmap(proj)) {
     aiImportHeatmap(proj, raw, geom, warnings, imageElement);
   } else if (isMultiRingPie(proj)) {
     aiImportMultiRingPie(proj, raw, geom, warnings);
@@ -977,6 +979,46 @@ function aiImportMultiRingPie(proj, raw, geom, warnings) {
       warnings.push(`环「${series.name}」有未完成数值，请核对类别空缺、分界线${proj.valueMode === 'absolute' ? '和该环总量' : ''}`);
     }
   });
+}
+
+function aiImportViolin(proj, raw, geom, warnings) {
+  const v=proj.violin;
+  v.horizontal=raw.orientation==='horizontal';
+  v.legendTitle=String(raw.legend_title??'');
+  aiBuildSeriesAndCategories(proj,raw);
+  aiApplyAxes(proj,raw,geom,warnings);
+  const axis=valueAxis(proj),w=otherAxis(axis),cats=proj.categoryObjects;
+  if(proj.series.length!==(splitViolin(proj)?2:1))throw Error('请核对小提琴系列数量');
+  const centers=raw.category_centers??[],span=raw.category_interval;
+  if(cats.length===1&&Array.isArray(span)&&span.length===2&&span.every(finite)){
+    v.anchors=span.map(pos=>({key:cats[0].key,pixel:geom.toScalar(pos,w)}));
+  }else if(cats.length>1&&Array.isArray(centers)){
+    const given=cats.flatMap((c,i)=>finite(centers[i])?[{key:c.key,pixel:geom.toScalar(centers[i],w)}]:[]);
+    if(given.length>=2){
+      v.anchors=[given[0],given.at(-1)];
+      for(const a of given.slice(1,-1))v.centers[a.key]=a.pixel;
+    }
+  }
+  for(const item of raw.data??[]){
+    const c=aiResolveCategory(proj,item),s=aiResolveSeries(proj,item);
+    if(!c||!s)throw Error('请核对小提琴类别和系列');
+    const r={};
+    for(const k of ['value','width_left','width_right','center',...violinFields()]){
+      const n=aiParseNumber(item[k]);
+      if(n.hasValue)r[k]=n.value;
+      if(n.isPercent&&(k==='value'||violinFields().includes(k)))(proj.percentLabels??={})[axis]=true;
+    }
+    const left=geom.toPoint(item.left_px),right=geom.toPoint(item.right_px);
+    if(left&&right&&violinFrame(proj,c.key).d){
+      const ev={pixel:left,second:{...left,[w]:right[w]},mode:'both',source:'pixel_measurement'};
+      Object.assign(r,violinWidths(proj,c.key,ev));
+      if(finite(r.value))ev.manual={value:true};
+      else if(proj.axes[axis].calibrated)r.value=boxValueAt(left,proj);
+      else throw Error('轮廓缺少数值或有效校准');
+      appendViolinRecord(proj,c,s,r);
+      proj.evidence[proj.rows.length-1]=ev;
+    }else appendViolinRecord(proj,c,s,r);
+  }
 }
 
 function aiImportBoxplot(proj, raw, geom, warnings) {
