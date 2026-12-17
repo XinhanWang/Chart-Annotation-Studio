@@ -56,7 +56,7 @@ VALID_KINDS = {
     "heatmap_dd", "heatmap_cc", "heatmap_dc", "heatmap_cd",
     "heatmap_binary", "heatmap_state",
     "pie", "pie_multi_ring",
-    "boxplot_v", "boxplot_h", "violin_1", "violin_split",
+    "boxplot_v", "boxplot_h", "violin_1", "violin_split", "violin_n",
     "radar_1", "radar_n", "polar_bar_1", "polar_bar_n", "polar_bar_stack",
     "forest_1", "forest_pooled", "forest_grouped", "forest_n",
     "mosaic_h", "mosaic_v",

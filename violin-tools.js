@@ -1,5 +1,7 @@
 const violinLabels={lower:'下须',q1:'下四分位数',median:'中位数',q3:'上四分位数',upper:'上须',mean:'均值'};
 function syncViolinForm(){
+  $('violinGroup').hidden=!groupedViolin(p);
+  if(violinGroupDraft?.owner!==p.violin)violinGroupDraft=null;
   $('violinCalibration').hidden=$('violinControls').hidden=!isViolin(p);
   if(!isViolin(p)){
     violinFormSource=null;
@@ -109,6 +111,44 @@ function bindViolinCalibration(){
     else draw();
   };
 }
+let violinGroupDraft;
+function violinSeriesLabel(s){
+  return 'S'+(p.series.indexOf(s)+1)+' '+(scatterName(s.name)||'未命名');
+}
+function syncViolinGroup(a){
+  const v=p.violin,select=$('violinGroupCategory'),cats=p.categoryObjects;
+  const ready=!!violinFrame(p,a.category).d;
+  const active=p.series.find(s=>s.key===a.series);
+  const category=cats.find(c=>c.key===a.category);
+  const draft=tool==='violin-group'&&violinGroupDraft?.owner===v?violinGroupDraft:null;
+  const ref=v.groupFrame?.category;
+  const source=ref??'';
+  const selectedRef=select.dataset.source===source?select.value:source;
+  options(select,cats.map(c=>[c.key,violinCategoryLabel(c)]),draft?.category??selectedRef);
+  select.dataset.source=source;
+  const next=draft&&p.series[Object.keys(draft.pixels).length];
+  const progress=$('violinGroupProgress');
+  progress.textContent=!ready?'请先应用类别间距校准':next?violinCategoryLabel(cats.find(c=>c.key===draft.category))+' · 请点取 '+violinSeriesLabel(next)+' 的中心':
+    ref?'已应用 '+violinCategoryLabel(cats.find(c=>c.key===ref))+' 的组内偏移':'选系列齐全的类别，按列表顺序取中心，完成后自动应用到各类别';
+  if(next)$('hint').textContent=progress.textContent;
+  $('violinGroupStart').disabled=!ready;
+  $('violinGroupStart').classList.toggle('active',!!draft);
+  const input=$('violinSeriesCenter'),pos=violinSeriesCenter(p,a);
+  $('violinSeriesLabel').textContent=violinCategoryLabel(category)+' · '+(active?violinSeriesLabel(active):'')+' 中心 px';
+  input.value=v.seriesCenters?.[violinKey(a)]??'';
+  input.placeholder=finite(pos)?pos.toFixed(2):'待标定';
+  input.disabled=$('violinSeriesAdjust').disabled=!ready;
+  $('violinSeriesReset').disabled=input.value==='';
+  if(tool==='violin-series')$('hint').textContent='仅修正 '+$('violinSeriesLabel').textContent;
+}
+function correctViolinSeries(pixel){
+  const key=violinKey(assist());
+  return adjustViolinFrame(()=>{
+    const centers=p.violin.seriesCenters??={};
+    if(finite(pixel))centers[key]=pixel;
+    else delete centers[key];
+  });
+}
 function syncViolinAssist(a){
   const v=p.violin,s=violinStats(p,a);
   syncViolinCalibration(a);
@@ -117,7 +157,7 @@ function syncViolinAssist(a){
   $('violinMode').disabled=splitViolin(p);
   $('violinEnabled').checked=!!v.enabled;
   $('violinSummaryControls').hidden=!v.enabled;
-  $('violinOffset').parentElement.hidden=!splitViolin(p);
+  $('violinOffset').parentElement.hidden=!splitViolin(p)&&!(groupedViolin(p)&&!finite(violinSeriesCenter(p,a)));
   $('violinOffset').value=s?.center??'';
   const fields=s?.fields??[];
   $('violinFields').innerHTML=violinFields().map(f=>`<div><label class="check"><input type="checkbox" data-stat="${f}" ${fields.includes(f)?'checked':''}>${violinLabels[f]}</label>
@@ -130,6 +170,7 @@ function syncViolinAssist(a){
     tool==='violin-adjust'?'点击原图修正'+$('violinCorrectionLabel').textContent:tool==='point'?
       (violinMode(a)==='both'?(pending?'点击另一侧，数值位置已锁定':'点击第一侧边界'):'连续点击轮廓边界'):'';
   if(hint)$('hint').textContent=hint+(tool==='point'?' · ← / → 切换类别':'');
+  if(groupedViolin(p))syncViolinGroup(a);
   for(const [id,t] of Object.entries({First:'first',Last:'last',Adjust:'adjust',Measure:'stat',Trace:'trace'}))
     $('violin'+id).classList.toggle('active',tool===(t==='trace'?'point':'violin-'+t));
 }
@@ -171,7 +212,7 @@ function addViolinRow(data,ev){
 function updateViolinWidths(i){
   const ev=p.evidence[i],row=p.rows[i];
   if(!ev?.pixel||ev.manual?.width_left&&ev.manual?.width_right)return;
-  const widths=violinWidths(p,categoryIdentity(row),ev);
+  const widths=violinWidths(p,categoryIdentity(row),ev,identity(row));
   for(const k of Object.keys(widths))if(!ev.manual?.[k])row[k]=widths[k];
 }
 function recalculateViolinWidths(){
@@ -197,7 +238,7 @@ function editViolinHandle(i,kind,pt){
   const next={...ev,[kind]:{...pt}};
   const other=kind==='pixel'?'second':'pixel';
   if(ev.second)next[other]={...ev[other],[v]:pt[v]};
-  const value=boxValueAt(pt,p),widths=violinWidths(p,categoryIdentity(p.rows[i]),next);
+  const value=boxValueAt(pt,p),widths=violinWidths(p,categoryIdentity(p.rows[i]),next,identity(p.rows[i]));
   delete next.manual;
   p.evidence[i]=next;
   Object.assign(p.rows[i],{value,...widths});
@@ -230,6 +271,22 @@ function violinPointer(pt){
     const id=tool==='violin-first'?'First':'Last';
     $('violin'+id+'Pixel').value=pt[w];
     setTool('select');
+    return;
+  }
+  if(tool==='violin-group'){
+    const draft=violinGroupDraft;
+    if(draft?.owner!==v||!groupedViolin(p))return setTool('select');
+    const series=p.series[Object.keys(draft.pixels).length];
+    if(!series)return setTool('select');
+    draft.pixels[series.key]=pt[w];
+    if(Object.keys(draft.pixels).length===p.series.length){
+      adjustViolinFrame(()=>v.groupFrame={category:draft.category,pixels:draft.pixels});
+      setTool('point');
+    }else{syncViolinGroup(a);draw();}
+    return;
+  }
+  if(tool==='violin-series'){
+    if(correctViolinSeries(pt[w]))setTool('point');
     return;
   }
   if(tool==='violin-adjust'){
@@ -266,7 +323,7 @@ function violinPointer(pt){
     }
     if(v.pending?.key===key)delete v.pending;
     if(v.pendingByTarget)delete v.pendingByTarget[key];
-    addViolinRow({value:boxValueAt(ev.pixel,p),...violinWidths(p,a.category,ev)},ev);
+    addViolinRow({value:boxValueAt(ev.pixel,p),...violinWidths(p,a.category,ev,a.series)},ev);
   });
 }
 function drawViolin(mark){
@@ -284,6 +341,12 @@ function drawViolin(mark){
   for(const c of p.categoryObjects){
     const {center}=violinFrame(p,c.key);
     if(finite(center))guide(w,center,c.key===a.category);
+  }
+  if(groupedViolin(p)){
+    const pos=violinSeriesCenter(p,a);
+    if(finite(pos))guide(w,pos,true);
+    if(tool==='violin-group'&&violinGroupDraft?.owner===p.violin)
+      for(const x of Object.values(violinGroupDraft.pixels))guide(w,x,true);
   }
   if($('violinCalibration').open){
     const refs=violinDraftAnchors();
@@ -311,7 +374,8 @@ function drawViolin(mark){
     mark(ev.pixel,color,String(i+1));
     if(ev.second)mark(ev.second,color,'');
     else if(ev.mode==='symmetric'){
-      const {center}=violinFrame(p,categoryIdentity(r));
+      const center=violinSeriesCenter(p,violinTarget(r));
+      if(!finite(center))continue;
       mark({...ev.pixel,[w]:2*center-ev.pixel[w]},color,'',true);
     }
   }
@@ -337,6 +401,14 @@ function bindViolinTools(){
   $('violinLegendTitle').onchange=e=>change(()=>p.violin.legendTitle=e.target.value);
   $('violinMode').onchange=e=>{change(()=>{p.violin.mode=e.target.value;delete p.violin.pending;delete p.violin.pendingByTarget;});setTool('point');};
   bindViolinCalibration();
+  $('violinGroupCategory').onchange=()=>setTool('select');
+  $('violinGroupStart').onclick=()=>{
+    violinGroupDraft={owner:p.violin,category:$('violinGroupCategory').value,pixels:{}};
+    setTool('violin-group');
+  };
+  $('violinSeriesCenter').onchange=e=>correctViolinSeries(e.target.valueAsNumber);
+  $('violinSeriesAdjust').onclick=()=>setTool('violin-series');
+  $('violinSeriesReset').onclick=()=>correctViolinSeries();
   $('violinTrace').onclick=()=>{
     if(!violinFrame(p,assist().category).d){
       $('violinCalibration').open=true;

@@ -17,7 +17,7 @@ const isMosaic=p=>MOSAIC_KINDS.includes(p?.kind);
 const mosaicGT=gt=>gt?.usermeta?.chartType==='mosaic';
 const BUBBLE_KINDS=['bubble_qq','bubble_nq','bubble_nn','bubble_n'];
 const LEGACY_BUBBLE_KINDS=['scatter_bubble_1','scatter_bubble_n'];
-const KINDS = ['violin_1','violin_split',...MOSAIC_KINDS,...FOREST_KINDS,...RADAR_KINDS,'barh_1','barh_n','barv_1','barv_n','barv_stack','barh_stack',...PERCENT_STACK_KINDS,...AXISLESS_STACK_KINDS,'line_1','line_n','line_smooth_1','line_smooth_n','scatter_1','scatter_n','scatter_category_1','scatter_category_n','scatter_line',...BUBBLE_KINDS,'pie','pie_multi_ring','boxplot_v','boxplot_h','area_1','area_n','area_stack','barline_n','histogram_line',...HISTOGRAM_KINDS,...HEATMAP_KINDS];
+const KINDS = ['violin_1','violin_split','violin_n',...MOSAIC_KINDS,...FOREST_KINDS,...RADAR_KINDS,'barh_1','barh_n','barv_1','barv_n','barv_stack','barh_stack',...PERCENT_STACK_KINDS,...AXISLESS_STACK_KINDS,'line_1','line_n','line_smooth_1','line_smooth_n','scatter_1','scatter_n','scatter_category_1','scatter_category_n','scatter_line',...BUBBLE_KINDS,'pie','pie_multi_ring','boxplot_v','boxplot_h','area_1','area_n','area_stack','barline_n','histogram_line',...HISTOGRAM_KINDS,...HEATMAP_KINDS];
 const copy = value => JSON.parse(JSON.stringify(value));
 const finite = n => typeof n === 'number' && Number.isFinite(n);
 const present = n => n !== undefined && n !== null && n !== '';
@@ -1005,7 +1005,7 @@ function stackNeedsEndpoints(p) {
 }
 function annotationOrder(p) {
   if(isViolin(p))return {
-    series:splitViolin(p)?'每行一个系列，先左后右，横向先上后下。空行保留。':'可按原图填写单系列名称。',
+    series:groupedViolin(p)?'每行一个系列，按组内中心标定顺序填写。空行保留。':splitViolin(p)?'每行一个系列，先左后右，横向先上后下。空行保留。':'可按原图填写单系列名称。',
     category:'按从左到右或从上到下的顺序输入，每行一个类别。空行保留。',
     records:'标定数值轴与类别间距，选择类别及系列后连续点击边界，切换到统计量可单独标注。'
   };
@@ -3412,7 +3412,7 @@ const labels={
   polar_bar_n:'多系列极坐标柱状图',polar_bar_stack:'极坐标堆叠柱状图',
   heatmap_dd:'数值 · 离散 × 离散',heatmap_cc:'数值 · 连续 × 连续',heatmap_dc:'数值 · 横轴离散、纵轴连续',heatmap_cd:'数值 · 横轴连续、纵轴离散',heatmap_binary:'二元状态矩阵',heatmap_state:'离散状态矩阵',
   forest_1:'普通森林图',forest_pooled:'合并效应森林图',forest_grouped:'分组森林图',forest_n:'多系列森林图',
-  violin_1:'普通小提琴图',violin_split:'分裂小提琴图',
+  violin_1:'普通小提琴图',violin_split:'分裂小提琴图',violin_n:'多系列小提琴图',
   barline_n:'柱线复合图 / 共用类别轴',histogram_line:'直方图与曲线复合图',barh_1:'单系列横向柱图',barh_n:'分组横向柱图',barv_1:'单系列纵向柱图',barv_n:'分组纵向柱图',barv_stack:'堆叠纵向柱图',barh_stack:'堆叠横向柱图',barv_stack_percent:'纵向百分比堆叠',barh_stack_percent:'横向百分比堆叠',line_1:'单系列折线图',line_n:'多系列折线图',line_smooth_1:'单系列平滑曲线',line_smooth_n:'多系列平滑曲线',scatter_1:'单系列散点图',scatter_n:'多系列散点图',scatter_category_1:'单系列离散散点图',scatter_category_n:'多系列离散散点图',scatter_line:'散点与曲线复合图',bubble_qq:'双数值轴气泡图',bubble_nq:'单离散轴气泡图',bubble_nn:'双离散轴气泡图',bubble_n:'单类别轴气泡图',area_1:'单系列面积图',area_n:'多系列面积图',area_stack:'堆叠面积图',pie:'饼图（含环形）',pie_multi_ring:'多环饼图',boxplot_v:'纵向箱线图',boxplot_h:'横向箱线图',
   barh_stack_ratio:'横向无轴比例堆叠',barv_stack_ratio:'纵向无轴比例堆叠',
   histogram_v_1:'单系列纵向直方图',histogram_h_1:'单系列横向直方图',
@@ -3508,7 +3508,7 @@ function discardStructuralCalibration(){
 function calibrationChanges(delta){
   return delta.some(({path:[root,field,key]})=>root==='axes'&&key!=='point1'&&key!=='point2'||
     ['percentLabels','percentGuides','percentFormats'].includes(root)||
-    root==='violin'&&['anchors','centers'].includes(field)||
+    root==='violin'&&['anchors','centers','groupFrame','seriesCenters'].includes(field)||
     root==='radar'&&['center','centerZero','scaleType','tickPoints','tickValues','domain','anchor'].includes(field)||
     root==='heatmap'&&['pixels','colorPoints'].includes(field)||
     root==='categoryObjects'&&key?.startsWith('curve')||
@@ -4659,7 +4659,7 @@ return `<td><input aria-label="第${i+1}行 ${columnNames[k]}" data-i="${i}" dat
 }).join('')}</tr>`;}).join('');$('countBadge').textContent=`${visible.length} 条记录`;syncHistoryControls();}
 function syncHistoryControls(){
   syncRecordSelection();
-  for(const button of document.querySelectorAll('[data-history-scope]')){
+  for(const button of document.querySelectorAll('button[data-history-scope][data-history-action]')){
     const stack=annotationHistory[button.dataset.historyScope];
     button.disabled=historyEntryIndex(stack[button.dataset.historyAction==='redo'?'next':'past'],button.dataset.historyScope)<0;
   }
@@ -7351,7 +7351,7 @@ $('addRow').onclick=()=>{if(isViolin(p))return change(()=>addViolinRow({},{}));i
   return;
 }if(isStat(p)){change(()=>{const a=assist(),c=isBox(p)&&a.category&&targetIndex(a)<0?p.categoryObjects.find(c=>c.key===a.category):addObject(p,'category',nextCategory());p.rows.push({...isPie(p)?{category:c.name,value:null}:emptyBox(c.name),_categoryKey:c.key,_seriesKey:a.series,series:seriesName(p,a.series)});p.evidence??=[];p.evidence.push({role:'transcribed',source:'manual_entry'});selected=p.rows.length-1;a.category=c.key;selectedHandle=isBox(p)?boxHandle('lower'):'pixel';},{form:true});return;}if(lineCategoryAxis(p)&&!assist().category){toast('请先填写并选择当前类别');return;}if(categorical()&&(assist().sequence!=='manual'||isPercentStack(p))&&targetIndex(assist())>=0){toast(isPercentStack(p)?'当前目标已有记录，可直接编辑该行':'当前目标已标注，请选择其他目标或切换手动模式');return;}change(()=>{const row=bar()?{category:categoryName(p,assist().category)||(hasBarPositions(p)?UNNAMED_CATEGORY:'A'),value:0,series:seriesName(p,assist().series),_categoryKey:assist().category,_seriesKey:assist().series}:{x:categorical()&&categoryField(p)==='x'?categoryName(p,assist().category):0,y:lineCategoryAxis(p)==='y'?categoryName(p,assist().category):0,series:seriesName(p,assist().series),_seriesKey:assist().series,...(categorical()?{_categoryKey:assist().category}:{})};if(isPercentStack(p)){row.value=null;clearStackSkip(assist());pendingStart=null;}else if(isStack(p)){row.start=0;row.end=0;clearStackSkip(assist());}if(isLine(p))appendLinePathRank(p,row);p.rows.push(row);p.evidence??=[];p.evidence.push({role:$('role').value,source:'manual_entry'});selected=p.rows.length-1;selectedHandle='pixel';if(categorical()&&assist().sequence!=='manual'&&!isPercentStack(p))nextTarget();});const field=document.querySelector('[data-i="'+selected+'"][data-key="'+(bar()?'value':lineCategoryAxis(p)==='y'?'x':'y')+'"]');field?.focus();field?.select();};
 $('deleteRow').onclick=()=>{if(isMultiRingPie(p))return;if(isMosaic(p)){deleteMosaicRow();return;}if(selected<0)return;change(()=>{const row=p.rows[selected];p.rows.splice(selected,1);p.evidence?.splice(selected,1);if(isRadar(p))recalculateRadar(p,categoryIdentity(row));if(isPercentStack(p))pendingStart=null;if(smoothTimeAxis(p))refreshSmoothTime(p);selected=-1;},{form:isPie(p)});};
-for(const button of document.querySelectorAll('[data-history-scope]')){
+for(const button of document.querySelectorAll('button[data-history-scope][data-history-action]')){
   button.onclick=()=>{
     const scope=button.dataset.historyScope;
     navigateHistory(scope,button.dataset.historyAction==='redo');
@@ -7360,7 +7360,7 @@ for(const button of document.querySelectorAll('[data-history-scope]')){
 }
 const canvasWrap=$('canvasWrap');
 const arrowOffsets={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]};
-const calibrationTools=new Set(['violin-first','violin-last','violin-adjust','calibrate','anchor','lock-x','radar-center','radar-anchor','radar-tick1',
+const calibrationTools=new Set(['violin-first','violin-last','violin-adjust','violin-group','violin-series','calibrate','anchor','lock-x','radar-center','radar-anchor','radar-tick1',
   'radar-tick2','heatmap-corners','heatmap-boundary','heatmap-color']);
 function canvasHistoryScope(){
   if(tool==='bubble-size')return 'size';

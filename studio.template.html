@@ -264,6 +264,18 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 <small class="muted">仅修正当前类别，不改变间距</small>
 </div>
 </details>
+<section id="violinGroup" data-history-scope="calibration" hidden>
+<b>组内系列中心校准</b>
+<div class="assist-controls">
+<label>完整参考类别<select id="violinGroupCategory"></select></label>
+<button id="violinGroupStart">依次取各系列中心</button>
+<output id="violinGroupProgress"></output>
+</div>
+<div class="assist-controls">
+<label><b id="violinSeriesLabel"></b><input id="violinSeriesCenter" type="number" step="any" placeholder="待标定"></label>
+<button id="violinSeriesAdjust">点取当前系列中心</button><button id="violinSeriesReset">恢复组内偏移</button>
+</div>
+</section>
 <section id="violinControls" aria-label="小提琴轮廓" hidden>
 <div class="assist-controls">
 <label>方向<select id="violinOrientation"><option value="v">纵向</option><option value="h">横向</option></select></label>
