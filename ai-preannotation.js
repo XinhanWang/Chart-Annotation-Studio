@@ -412,6 +412,20 @@ function importAiPreannotation(raw, { imageWidth, imageHeight, imageElement } = 
     }
   }
 
+  if (baseKind === 'scatter_1' || baseKind === 'scatter_n') {
+    const xNom = xType === 'nominal' || xType === 'ordinal';
+    const yNom = yType === 'nominal' || yType === 'ordinal';
+    if (xNom !== yNom) {
+      initKind = baseKind === 'scatter_1' ? 'scatter_category_1' : 'scatter_category_n';
+      if (xNom) { xType = 'nominal'; yType = 'quantitative'; }
+      else { yType = 'nominal'; xType = 'quantitative'; }
+    }
+  }
+  if (initKind === 'scatter_category_1' || initKind === 'scatter_category_n') {
+    if (yType === 'nominal' || yType === 'ordinal') { yType = 'nominal'; xType = 'quantitative'; }
+    else { xType = 'nominal'; yType = 'quantitative'; }
+  }
+
   const proj = fresh(initKind, xType, yType);
   proj.title = typeof raw.title === 'string' ? raw.title : '';
   proj.xTitle = typeof (raw.x_title ?? raw.xTitle) === 'string' ? (raw.x_title ?? raw.xTitle) : '';
@@ -457,6 +471,8 @@ function importAiPreannotation(raw, { imageWidth, imageHeight, imageElement } = 
     aiImportPercentStack(proj, raw, geom, warnings);
   } else if (isStack(proj)) {
     aiImportStandardStack(proj, raw, geom, warnings);
+  } else if (isWaterfall(proj)) {
+    aiImportWaterfall(proj, raw, geom, warnings);
   } else if (isBar(proj)) {
     aiImportBarOrComposite(proj, raw, geom, warnings);
   } else {
@@ -528,6 +544,75 @@ function importAiPreannotation(raw, { imageWidth, imageHeight, imageElement } = 
     warnings,
     meta: proj.aiPreannotation
   };
+}
+
+function aiImportWaterfall(proj, raw, geom, warnings) {
+  const axis = valueAxis(proj);
+  aiApplyAxisCalibration(proj, axis, raw.axes?.[axis], geom);
+  const data = Array.isArray(raw.data) ? raw.data : [];
+  const rawCats = Array.isArray(raw.categories) && raw.categories.length
+    ? raw.categories.map(c => (c === null || c === undefined ? '' : String(c).trim()))
+    : [...new Set(data.map(d => (d?.category ?? d?.x ?? d?.y ?? '')).map(v => String(v).trim()))];
+  if (rawCats.length) {
+    proj.categories = rawCats;
+    proj.categoryObjects = rawCats.map((name, i) => ({ key: 'c_' + (i + 1), name: barCategoryLabel(name) }));
+  }
+  if (stackedWaterfall(proj)) {
+    const rawSeries = Array.isArray(raw.series) && raw.series.length
+      ? raw.series.map(s => (typeof s === 'string' ? s : s?.name || '')).filter(Boolean)
+      : [...new Set(data.map(d => d?.series).filter(Boolean).map(String))];
+    if (rawSeries.length) {
+      proj.series = rawSeries.map((name, i) => ({ key: 's_' + (i + 1), name, color: defaultColor(i) }));
+    }
+  }
+  // Set per-category role from data
+  proj.categoryObjects.forEach((cat, i) => {
+    const hit = data.find(d => d && (d.category_index === i || String(d.category ?? d.x ?? d.y ?? '').trim() === cat.name));
+    if (hit && (hit.role === 'total' || hit.role === 'change')) cat.role = hit.role;
+    else cat.role = (i === 0 || i === proj.categoryObjects.length - 1) ? 'total' : 'change';
+  });
+  syncWaterfall(proj);
+  const ax = proj.axes[axis];
+  const measureAxis = pt => {
+    if (!pt || !ax?.calibrated) return null;
+    const coord = axis === 'x' ? pt.x : pt.y;
+    return precisionRound(proj, axis, pixelToValue(ax, coord));
+  };
+  const used = new Set();
+  for (const item of data) {
+    if (!item || typeof item !== 'object') continue;
+    const catName = String(item.category ?? item.x ?? item.y ?? '').trim();
+    const sName = item.series ? String(item.series).trim() : '';
+    const idx = proj.rows.findIndex((r, ri) => !used.has(ri) &&
+      (Number.isInteger(item.category_index) ? proj.categoryObjects[item.category_index]?.key === r._categoryKey : r.category === barCategoryLabel(catName)) &&
+      (!stackedWaterfall(proj) || !sName || r.series === sName));
+    if (idx < 0) continue;
+    used.add(idx);
+    const row = proj.rows[idx];
+    const proof = proj.evidence[idx] ?? (proj.evidence[idx] = {});
+    const valParsed = aiParseNumber(item.value);
+    if (valParsed.hasValue) {
+      row.value = valParsed.value;
+      if (valParsed.isPercent) row._percentData = { value: true };
+      proof.source = 'label';
+      proof.role = 'transcribed';
+    } else {
+      const endPt = geom.toPoint(item.end_px ?? item.px);
+      const startPt = geom.toPoint(item.start_px);
+      const endVal = measureAxis(endPt);
+      const startVal = measureAxis(startPt);
+      if (finite(endVal)) {
+        row.measuredEnd = endVal;
+        proof.pixel = endPt;
+        proof.source = 'ai_preannotation';
+      }
+      if (finite(startVal)) {
+        row.measuredStart = startVal;
+        proof.startPixel = startPt;
+      }
+    }
+  }
+  syncWaterfall(proj);
 }
 
 function aiImportBarOrComposite(proj, raw, geom, warnings) {
