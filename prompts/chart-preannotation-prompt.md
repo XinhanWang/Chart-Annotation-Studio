@@ -8,7 +8,7 @@
 
 Chart-Annotation-Studio **仅支持单面板（single-panel）二维科学图表**。如果图像属于以下任意情况，**不要强行标注或编造数据**，直接返回 `supported: false`：
 - 多子图 / 分面图（如包含 `(a)(b)(c)`、`A/B/C/D` 或 2×2 / 3×3 多个独立坐标系面板）
-- 3D 图表（3D 柱图、3D 曲面/散点）、三元相图（Ternary）、等高线图、桑基图、弦图、网络图、流程图、树状图、核密度脊线图
+- 3D 图表（3D 柱图、3D 曲面/散点，以及**缺失数值标签**、无法直接读取数值的 3D 饼图/环形图；**特例：若 3D 饼图 / 3D 环形图的所有扇区均明确印有数值或百分比标签，不要判为不支持，直接按普通 2D 饼图 `pie` 或 `pie_multi_ring` 标注**）、三元相图（Ternary）、等高线图、桑基图、弦图、网络图、流程图、树状图、核密度脊线图
 - 含断轴（broken axis）且无法用单一连续轴表示的图表
 - 定量坐标轴完全缺失数值刻度标签（如仅有无数字刻度线的定性光谱/示意纵轴）且图中没有任何印刷数据数值，导致无法确定定量数值的图表
 - 非数据图表（实物照片、显微图像、示意图、纯表格等）
@@ -40,7 +40,7 @@ Chart-Annotation-Studio **仅支持单面板（single-panel）二维科学图表
 - **直方图与曲线复合图**：`histogram_line`，共用连续数值 X、Y 轴，分箱与曲线采样点独立。
 - **直方图**：`histogram_v_1`、`histogram_h_1`、`histogram_v_n`、`histogram_h_n`、`histogram_v_stack`、`histogram_h_stack`
 - **热力图**：`heatmap_dd`（离散×离散，颜色为连续数值）、`heatmap_cc`（连续×连续）、`heatmap_dc`（横离散纵连续）、`heatmap_cd`（横连续纵离散）、`heatmap_binary`（双离散轴二元状态）、`heatmap_state`（双离散轴多状态）
-- **饼图 / 环形图**：`pie`（单环）、`pie_multi_ring`（同圆心多环，最内层可有中心空洞）
+- **饼图 / 环形图**：`pie`（单环）、`pie_multi_ring`（同圆心多环，最内层可有中心空洞）；所有扇区均印有明确数值标签的 3D 饼图/3D 环形图直接作为 2D `pie` / `pie_multi_ring` 标注
 - **小提琴图**：`violin_1`（普通）、`violin_split`（分裂）、`violin_n`（组内并排）。
 - **箱线图**：`boxplot_v`、`boxplot_h`
 - **雷达图与极坐标柱图**：`radar_1`、`radar_n`、`polar_bar_1`、`polar_bar_n`、`polar_bar_stack`
@@ -87,6 +87,11 @@ Chart-Annotation-Studio **仅支持单面板（single-panel）二维科学图表
     - **决定采样密度的主要因素是曲率，而不是斜率**；同时必须覆盖具有科学意义的特征点（起点、终点、所有峰/谷极值点、拐点、平台转折点、与其他曲线交点）。
     - **平直段或陡峭直线段（斜率大但曲率小）**：只需极少量点（如两端点及必要过渡点）即可精确还原，切勿机械等距堆点。
     - **高曲率段（峰顶、谷底、急转弯、明显弯曲处，即使斜率小）**：适当加密采样，确保单调插值后曲线形态与原图高度贴合。
+
+### 5. 数学公式与特殊符号统一使用 LaTeX 规范
+- **文本字段统一用 LaTeX**：在所有文本与标签字段（如 `title`、`x_title`、`y_title`、`right_y_title`、`heatmap_title`、`legend_title`、`bubble.title`、`bubble.color.title`、`pie.value_title`、`pie.color_title`、`categories`、`series[].name`、`bubble.x_categories`/`y_categories`、`heatmap.x_labels`/`y_labels`/`states` 等）中，凡遇到需要使用公式的情况（包括数学表达式、上下标、希腊字母、分式、根号、化学式上下标、物理量符号与带指数单位等），**统一使用 `$...$` 包裹的标准 LaTeX 表示**（例如 `"$R^2 = 0.98$"`、`"$\\mu\\text{m}$"`、`"$\\text{CO}_2$"`、`"$\\text{m}\\cdot\\text{s}^{-1}$"`、`"$10^{-4}$"`、`"$\\alpha$"`），不要使用 Unicode 上下标字符（如 `²`、`₀`）或口语化纯文本代替。普通纯英文/中文词汇无需包裹 `$...$`。
+- **JSON 反斜杠转义铁律**：在 JSON 字符串中书写 LaTeX 时，所有反斜杠 `\` **必须双写为 `\\`**（例如 `"$\\beta$"`、`"$\\theta$"`、`"$\\frac{a}{b}$"`、`"$\\nu$"`、`"$\\rho$"`），严禁写单反斜杠，否则会导致 JSON 解析失败或被误转义为退格/换页/换行/制表等控制字符！
+- **数值字段禁填 LaTeX**：所有定量数据字段与校准值（如 `value`、`x`、`y`、`v1`、`v2`、`size`、`color`、`lower`、`upper`、`q1`、`median`、`q3` 等）必须保持纯数字（或带 `%` 的纯数字字符串），**严禁**填入 `"$10^{-3}$"` 等 LaTeX 字符串（应写 `0.001` 或 `1e-3`）。
 
 ---
 
@@ -153,6 +158,7 @@ Chart-Annotation-Studio **仅支持单面板（single-panel）二维科学图表
 6. **饼图 / 环形图**（`pie`, `pie_multi_ring`）：
    - 顶层加 `"pie": {"value_mode": "percent|absolute", "value_title": "", "donut": false, "center_px": [500, 500], "boundaries_px": [[500, 120], [820, 640], [180, 640]]}`（仅无数值标签时需 `center_px` 和顺时针 `boundaries_px`）。
    - `data` 每项：`{"category": "Slice A", "value": "35%"}`（无数值标签时省略 `value`，与 `boundaries_px` 顺时针一一对应）。
+   - **带数值标签的 3D 饼图 / 3D 环形图**：直接当作 2D `pie`（或 `pie_multi_ring`）标注，按扇区逐条录入原图印刷的 `value`，并省略 `center_px` 和 `boundaries_px`（切勿对 3D 透视变形椭圆做圆心角像素测量；若 3D 饼图存在缺失数值标签的扇区，则标为 `supported: false`）。
    - 多环图共用一个 `pie.center_px` 和顶层 `categories`。用 `pie.rings` 按内到外列出至少两个唯一环名，每环为 `{"name":"2024","absent_categories":["C"]}`，可附本环已知绝对总量 `total` 和本环顺时针的 `boundaries_px`。在 `data` 为实际存在的扇区逐条写 `series`（环名）、`category`，按环分组、环内按分界点起始顺序。未能读取的扇区保留记录并省略 `value`；确认不存在的类别明确列入该环的 `absent_categories`。有明确原图值的扇区直接填 `value`，零值需保留。每环独立测量；只有一个有效类别的整环无需分界点。绝对值模式下，若某环没有已知总量，保留未读扇区待人工补量。类别图例标题可填 `pie.color_title`。
    - 多环饼图的零值保留在数据行，分界点只按有角度的扇区顺序填写。跳过零值和空缺后只剩一个扇区时，按整环处理。
 **小提琴图**（`violin_1`、`violin_split`、`violin_n`）

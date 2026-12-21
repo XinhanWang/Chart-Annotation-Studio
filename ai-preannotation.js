@@ -12,6 +12,63 @@ function decodeUtf8Base64(b64) {
   return new TextDecoder('utf-8').decode(bytes);
 }
 
+function sanitizeLatexJsonEscapes(s) {
+  let out = '';
+  let inStr = false;
+  let inMath = false;
+  for (let i = 0; i < s.length; i++) {
+    const ch = s[i];
+    if (!inStr) {
+      out += ch;
+      if (ch === '"') { inStr = true; inMath = false; }
+      continue;
+    }
+    if (ch === '"') {
+      out += ch;
+      inStr = false;
+      inMath = false;
+      continue;
+    }
+    if (ch === '$') {
+      inMath = !inMath;
+      out += ch;
+      continue;
+    }
+    if (ch === '\\' && i + 1 < s.length) {
+      const nxt = s[i + 1];
+      if (nxt === '"' || nxt === '\\' || nxt === '/') {
+        out += '\\' + nxt;
+        i++;
+        continue;
+      }
+      if (nxt === 'u' && /^[0-9a-fA-F]{4}$/.test(s.slice(i + 2, i + 6))) {
+        out += s.slice(i, i + 6);
+        i += 5;
+        continue;
+      }
+      if (nxt === '$') {
+        out += '\\\\$';
+        i++;
+        continue;
+      }
+      if (nxt === 'b' || nxt === 'f' || nxt === 'n' || nxt === 'r' || nxt === 't') {
+        const after = s[i + 2] || '';
+        if (inMath && (nxt === 'b' || nxt === 'f' || /[a-zA-Z]/.test(after))) {
+          out += '\\\\';
+          continue;
+        }
+        out += '\\' + nxt;
+        i++;
+        continue;
+      }
+      out += '\\\\';
+      continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
 function parseAiPreannotationText(text) {
   if (typeof text !== 'string' || !text.trim()) throw Error('预标注 JSON 内容为空');
   let cleaned = text.trim();
@@ -24,6 +81,7 @@ function parseAiPreannotationText(text) {
     const last = Math.max(lastObj, lastArr);
     if (first >= 0 && last > first) cleaned = cleaned.slice(first, last + 1);
   }
+  cleaned = sanitizeLatexJsonEscapes(cleaned);
   try {
     return JSON.parse(cleaned);
   } catch (err) {

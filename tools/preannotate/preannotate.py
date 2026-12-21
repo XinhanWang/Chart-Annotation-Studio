@@ -76,6 +76,20 @@ SERIES_PALETTE = [
 ]
 
 PRINT_LOCK = threading.Lock()
+_HTTP_LOCAL = threading.local()
+
+
+def _get_http_session(reset: bool = False) -> requests.Session:
+    sess = getattr(_HTTP_LOCAL, "session", None)
+    if sess is None or reset:
+        if sess is not None:
+            try:
+                sess.close()
+            except Exception:
+                pass
+        sess = requests.Session()
+        _HTTP_LOCAL.session = sess
+    return sess
 
 
 def log(msg: str) -> None:
@@ -182,7 +196,8 @@ def call_vlm(
     for attempt in range(retries):
         t0 = time.time()
         try:
-            resp = requests.post(url, headers=headers, json=payload, timeout=(30, timeout_read), stream=True)
+            sess = _get_http_session()
+            resp = sess.post(url, headers=headers, json=payload, timeout=(30, timeout_read), stream=True)
             if resp.status_code == 200:
                 chunks: List[str] = []
                 usage: Dict[str, Any] = {}
@@ -226,12 +241,74 @@ def call_vlm(
             raise
         except Exception as e:
             last_err = str(e)
+            _get_http_session(reset=True)
 
         if attempt + 1 < retries:
             backoff = min(45.0, (2 ** attempt) * 2.0 + random.uniform(0.5, 2.5))
             time.sleep(backoff)
 
     raise RuntimeError(f"API call failed after {retries} attempts: {last_err}")
+
+
+def sanitize_latex_json_escapes(s: str) -> str:
+    """Safely double lone LaTeX backslashes inside JSON string literals (including \\theta/\\frac/\\beta inside $...$)."""
+    out: List[str] = []
+    i = 0
+    n = len(s)
+    in_str = False
+    in_math = False
+    while i < n:
+        ch = s[i]
+        if not in_str:
+            out.append(ch)
+            if ch == '"':
+                in_str = True
+                in_math = False
+            i += 1
+            continue
+        if ch == '"':
+            out.append(ch)
+            in_str = False
+            in_math = False
+            i += 1
+            continue
+        if ch == '$':
+            in_math = not in_math
+            out.append(ch)
+            i += 1
+            continue
+        if ch == '\\' and i + 1 < n:
+            nxt = s[i + 1]
+            if nxt in ('"', '\\', '/'):
+                out.append('\\')
+                out.append(nxt)
+                i += 2
+                continue
+            if nxt == 'u' and i + 5 < n and all(c in '0123456789abcdefABCDEF' for c in s[i + 2 : i + 6]):
+                out.append(s[i : i + 6])
+                i += 6
+                continue
+            if nxt == '$':
+                out.append('\\\\$')
+                i += 2
+                continue
+            if nxt in ('b', 'f', 'n', 'r', 't'):
+                after = s[i + 2] if i + 2 < n else ''
+                if in_math and (nxt in ('b', 'f') or after.isalpha()):
+                    out.append('\\\\')
+                    i += 1
+                    continue
+                out.append('\\')
+                out.append(nxt)
+                i += 2
+                continue
+            # Invalid JSON escape (e.g. \alpha, \mu, \cdot, \_, \{, \}) -> double the backslash
+            out.append('\\\\')
+            i += 1
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
 
 
 def extract_json_object(text: str) -> Dict[str, Any]:
@@ -244,6 +321,7 @@ def extract_json_object(text: str) -> Dict[str, Any]:
         last = cleaned.rfind("}")
         if first >= 0 and last > first:
             cleaned = cleaned[first : last + 1]
+    cleaned = sanitize_latex_json_escapes(cleaned)
     obj = json.loads(cleaned)
     if not isinstance(obj, dict):
         raise ValueError("Top-level pre-annotation JSON must be an object")
@@ -286,11 +364,20 @@ def validate_preannotation(
     height: int,
     validator_path: Optional[Path],
     studio_html: Optional[Path],
+    rgba_bytes: Optional[bytes] = None,
 ) -> Dict[str, Any]:
     if validator_path and studio_html:
+        rgba_tmp: Optional[Path] = None
         try:
+            cmd = ["node", str(validator_path), "--studio-html", str(studio_html)]
+            kind_str = str(obj.get("kind") or "").strip()
+            if rgba_bytes and kind_str.startswith(("bubble", "heatmap")):
+                rgba_tmp = json_path.with_name(f"{json_path.name}.{os.getpid()}.{threading.get_ident()}.rgba")
+                rgba_tmp.write_bytes(rgba_bytes)
+                cmd.extend(["--rgba-file", str(rgba_tmp)])
+            cmd.extend([str(json_path), str(width), str(height)])
             proc = subprocess.run(
-                ["node", str(validator_path), "--studio-html", str(studio_html), str(json_path), str(width), str(height)],
+                cmd,
                 capture_output=True,
                 text=True,
                 encoding="utf-8",
@@ -308,7 +395,33 @@ def validate_preannotation(
             }
         except Exception as e:
             return {"ok": False, "stage": "node", "error": str(e), "validator": "studio-node"}
+        finally:
+            if rgba_tmp is not None:
+                try:
+                    rgba_tmp.unlink()
+                except OSError:
+                    pass
     return python_fallback_validate(obj)
+
+
+def to_scalar(val: Any, axis: str, space: str, w: int, h: int, ref_size: Optional[List[float]] = None) -> Optional[float]:
+    if val is None:
+        return None
+    try:
+        v = float(val)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(v):
+        return None
+    dim = w if axis == "x" else h
+    if space == "norm1000":
+        return v * dim / 1000.0
+    if space == "norm1":
+        return v * dim
+    if ref_size and len(ref_size) == 2 and float(ref_size[0]) > 0 and float(ref_size[1]) > 0:
+        ref_dim = float(ref_size[0] if axis == "x" else ref_size[1])
+        return v * dim / ref_dim
+    return v
 
 
 def to_pixel(pt: Any, space: str, w: int, h: int, ref_size: Optional[List[float]] = None) -> Optional[Tuple[float, float]]:
@@ -346,12 +459,15 @@ def has_pixel_measurements(obj: Dict[str, Any]) -> bool:
             for k in cfg.keys()
         ):
             return True
+    if obj.get("category_centers") or obj.get("category_interval"):
+        return True
     data = obj.get("data")
     if isinstance(data, list):
         px_keys = (
             "px", "start_px", "end_px", "lower_px", "upper_px", "baseline_px",
             "q1_px", "median_px", "q3_px", "outliers_px", "edge_px",
             "bin_start_px", "bin_end_px", "value_px", "value_start_px", "value_end_px",
+            "left_px", "right_px",
         )
         for row in data:
             if isinstance(row, dict) and any(k in row for k in px_keys):
@@ -574,6 +690,70 @@ def render_overlay(image_path: Path, obj: Dict[str, Any], out_path: Path, scale:
                     if p:
                         draw_dot(draw, p[0], p[1], (0, 175, 80), r=4)
 
+    # 7b. Violin category centers / interval & contour outlines (left_px / right_px)
+    if kind.startswith("violin"):
+        horiz_violin = str(obj.get("orientation") or "").lower() == "horizontal"
+        cat_axis = "y" if horiz_violin else "x"
+        cats_list = [str(c) for c in (obj.get("categories") or [])]
+        centers_raw = obj.get("category_centers")
+        interval_raw = obj.get("category_interval")
+        if isinstance(centers_raw, list):
+            for idx, c_raw in enumerate(centers_raw):
+                cp = to_scalar(c_raw, cat_axis, space, W, H, ref_size)
+                if cp is not None:
+                    if horiz_violin:
+                        draw.line([(0, cp), (W, cp)], fill=(210, 0, 210, 110), width=1)
+                        draw_crosshair(draw, min(W - 24, max(24, W * 0.92)), cp, f"C{idx}", (210, 0, 210), W, H, radius=4)
+                    else:
+                        draw.line([(cp, 0), (cp, H)], fill=(210, 0, 210, 110), width=1)
+                        draw_crosshair(draw, cp, min(H - 20, max(16, H * 0.08)), f"C{idx}", (210, 0, 210), W, H, radius=4)
+        elif isinstance(interval_raw, list) and len(interval_raw) == 2:
+            for idx, b_raw in enumerate(interval_raw):
+                bp = to_scalar(b_raw, cat_axis, space, W, H, ref_size)
+                if bp is not None:
+                    if horiz_violin:
+                        draw.line([(0, bp), (W, bp)], fill=(210, 0, 210, 130), width=1)
+                        draw_crosshair(draw, min(W - 24, max(24, W * 0.92)), bp, f"I{idx}", (210, 0, 210), W, H, radius=4)
+                    else:
+                        draw.line([(bp, 0), (bp, H)], fill=(210, 0, 210, 130), width=1)
+                        draw_crosshair(draw, bp, min(H - 20, max(16, H * 0.08)), f"I{idx}", (210, 0, 210), W, H, radius=4)
+
+        violin_groups: Dict[Tuple[Any, Any], List[Tuple[Tuple[float, float], Tuple[float, float], Tuple[int, int, int]]]] = collections.defaultdict(list)
+        for row in (obj.get("data") or []):
+            if not isinstance(row, dict):
+                continue
+            lp = pt_of(row.get("left_px"))
+            rp = pt_of(row.get("right_px"))
+            if not (lp and rp):
+                continue
+            cat_id = row.get("category_index") if row.get("category_index") is not None else str(row.get("category") or "")
+            ser_id = row.get("series_index") if row.get("series_index") is not None else str(row.get("series") or "")
+            if kind == "violin_1":
+                c_idx = row.get("category_index")
+                if not isinstance(c_idx, int):
+                    cname = str(row.get("category") or "")
+                    c_idx = cats_list.index(cname) if cname in cats_list else 0
+                vcol = SERIES_PALETTE[c_idx % len(SERIES_PALETTE)]
+            else:
+                vcol = series_color(row.get("series"))
+            violin_groups[(cat_id, ser_id)].append((lp, rp, vcol))
+
+        for _, pts_lr in violin_groups.items():
+            # Sort along value axis (Y for vertical, X for horizontal) so left/right polylines trace smoothly
+            pts_sorted = sorted(pts_lr, key=lambda item: (item[0][0] + item[1][0]) / 2.0 if horiz_violin else (item[0][1] + item[1][1]) / 2.0)
+            vcol = pts_sorted[0][2]
+            left_poly = [item[0] for item in pts_sorted]
+            right_poly = [item[1] for item in pts_sorted]
+            for lp, rp, _ in pts_sorted:
+                draw.line([lp, rp], fill=(*vcol, 95), width=1)
+            if len(left_poly) >= 2:
+                draw.line(left_poly, fill=(*vcol, 225), width=2)
+            if len(right_poly) >= 2:
+                draw.line(right_poly, fill=(*vcol, 225), width=2)
+            for lp, rp, _ in pts_sorted:
+                draw_dot(draw, lp[0], lp[1], vcol, r=3)
+                draw_dot(draw, rp[0], rp[1], vcol, r=3)
+
     # 8. Data rows (bars, lines, curves, scatter, bubble, area, stack, errorbar, boxplot, histogram, radar, forest)
     data = obj.get("data")
     if kind in ("histogram_line", "scatter_line"):
@@ -731,6 +911,13 @@ def process_single_image(
     mime = detect_mime(img_path)
     with Image.open(io.BytesIO(img_bytes)) as im:
         w, h = im.size
+    rgba_cache: Dict[str, bytes] = {}
+
+    def get_rgba_bytes() -> bytes:
+        if "buf" not in rgba_cache:
+            with Image.open(io.BytesIO(img_bytes)) as im_rgba:
+                rgba_cache["buf"] = im_rgba.convert("RGBA").tobytes()
+        return rgba_cache["buf"]
 
     # Resume check: reuse already-completed valid result
     if args.resume and final_json.is_file() and meta_json.is_file():
@@ -795,7 +982,10 @@ def process_single_image(
         obj0["image"] = img_path.name
         obj0["model"] = args.model
         atomic_write_text(l0_json, json.dumps(obj0, ensure_ascii=False, indent=2))
-        val0 = validate_preannotation(l0_json, obj0, w, h, validator_path, studio_html)
+        val0 = validate_preannotation(
+            l0_json, obj0, w, h, validator_path, studio_html,
+            rgba_bytes=get_rgba_bytes() if str(obj0.get("kind") or "").startswith(("bubble", "heatmap")) else None,
+        )
     except Exception as e:
         val0 = {"ok": False, "stage": "parse", "error": str(e)}
 
@@ -809,8 +999,8 @@ def process_single_image(
                 "role": "user",
                 "content": (
                     f"Chart-Annotation-Studio 离线校验失败，错误信息：{err_msg}\n"
-                    f"请严格修复上述错误并仅输出修复后的完整合法 JSON。"
-                    f"注意：如果原图本身属于平台不支持的图表类型（如多子图、3D图、等高线图、闭合回环相平面、断轴图、无刻度定性示意图等），"
+                    f"请严格修复上述错误并仅输出修复后的完整合法 JSON（文本字段中的数学公式/上下标/希腊字母统一使用 $...$ LaTeX 且反斜杠双写为 \\\\）。"
+                    f"注意：如果原图本身属于平台不支持的图表类型（如多子图、3D柱图/曲面/散点、缺失数值标签的3D饼图、等高线图、闭合回环相平面、断轴图、无刻度定性示意图等；特例：所有扇区均印有数值标签的3D饼图应按2D pie标注），"
                     f"请不要强行标注，直接输出 supported: false 的标准 JSON。"
                 ),
             },
@@ -831,7 +1021,10 @@ def process_single_image(
             obj0["image"] = img_path.name
             obj0["model"] = args.model
             atomic_write_text(l0_json, json.dumps(obj0, ensure_ascii=False, indent=2))
-            val0 = validate_preannotation(l0_json, obj0, w, h, validator_path, studio_html)
+            val0 = validate_preannotation(
+                l0_json, obj0, w, h, validator_path, studio_html,
+                rgba_bytes=get_rgba_bytes() if str(obj0.get("kind") or "").startswith(("bubble", "heatmap")) else None,
+            )
         except Exception as e:
             val0 = {"ok": False, "stage": "repair_parse", "error": str(e)}
 
@@ -859,10 +1052,10 @@ def process_single_image(
             "图 2 是你上一轮预标注结果叠加在原图上的可视化图（其中【红色十字架】标注坐标轴/雷达刻度/热力网格角点/饼图圆心，"
             "【品红十字架】标注雷达圆心或参考线，【彩色圆点/连线/箱体/误差棒/射线】标注数据元素与边界）。\n\n"
             "请你仔细比对图 2 中的叠加标记与图 1 原图真实图形元素，执行一次高精度视觉纠偏：\n"
-            "1. 检查所有校准点（坐标轴 X1/X2/Y1/Y2/R1/R2 刻度交点、雷达圆心与径向刻度、饼图圆心与分界线、热力图网格边框与色标采样点）是否像素级对齐。\n"
-            "2. 检查每个数据点、柱顶中心、误差棒上下端帽、堆叠交界、箱线五数（lower/q1/median/q3/upper 及离群点）、折线/平滑曲线路径是否紧贴原图图形。\n"
+            "1. 检查所有校准点（坐标轴 X1/X2/Y1/Y2/R1/R2 刻度交点、雷达圆心与径向刻度、饼图圆心与分界线、热力图网格边框与色标采样点、小提琴类别中心线）是否像素级对齐。\n"
+            "2. 检查每个数据点、柱顶中心、误差棒上下端帽、堆叠交界、箱线五数（lower/q1/median/q3/upper 及离群点）、小提琴左右轮廓采样点（left_px/right_px）、折线/平滑曲线路径是否紧贴原图图形。\n"
             "3. 检查是否有漏标的数据点/系列，或误标了显著性星号/字母/图例等非数据元素。\n"
-            "4. 基于上一轮 JSON 修正所有偏移坐标与遗漏项，保持原图已印有数字标签的字段不添加像素坐标，仅输出修正后的完整合法 JSON（coord_space=\"norm1000\"）。\n\n"
+            "4. 基于上一轮 JSON 修正所有偏移坐标与遗漏项，保持原图已印有数字标签的字段不添加像素坐标，保持文本与标签字段中的数学公式/上下标/希腊字母统一用 $...$ LaTeX 表示（JSON 内反斜杠双写为 \\\\），仅输出修正后的完整合法 JSON（coord_space=\"norm1000\"）。\n\n"
             f"上一轮 JSON：\n```json\n{json.dumps(obj0, ensure_ascii=False)}\n```"
         )
         l1_messages = [
@@ -892,7 +1085,10 @@ def process_single_image(
             obj1["image"] = img_path.name
             obj1["model"] = f"{args.model}+l1"
             atomic_write_text(l1_json, json.dumps(obj1, ensure_ascii=False, indent=2))
-            val1 = validate_preannotation(l1_json, obj1, w, h, validator_path, studio_html)
+            val1 = validate_preannotation(
+                l1_json, obj1, w, h, validator_path, studio_html,
+                rgba_bytes=get_rgba_bytes() if str(obj1.get("kind") or "").startswith(("bubble", "heatmap")) else None,
+            )
         except Exception as e:
             obj1 = None
             val1 = {"ok": False, "stage": "l1_parse", "error": str(e)}
