@@ -37,6 +37,15 @@ const axisScreenReversed=(axis,channel)=>axis.calibrated?
 const newRightAxis=()=>({p1:400,p2:50,v1:0,v2:100,type:'linear',reverse:false,calibrated:false});
 const isBubble=p=>BUBBLE_KINDS.includes(p?.kind)||LEGACY_BUBBLE_KINDS.includes(p?.kind);
 const isBar = p => p.kind.startsWith('bar');
+const WATERFALL_KINDS=['barv_waterfall_1','barh_waterfall_1','barv_waterfall_stack','barh_waterfall_stack'];
+KINDS.push(...WATERFALL_KINDS);
+const isWaterfall=project=>WATERFALL_KINDS.includes(project?.kind);
+const stackedWaterfall=project=>isWaterfall(project)&&project.kind.endsWith('_stack');
+function waterfallGT(spec){
+  const enc=spec?.encoding;
+  return markType(spec?.mark)==='bar'&&['x','y'].some(axis=>enc?.[axis]?.field==='end'&&enc[axis+'2']?.field==='start')&&
+    Array.isArray(spec.data?.values)&&spec.data.values.some(row=>row&&Object.hasOwn(row,'role'));
+}
 const hasBarPositions = p => isBar(p)&&!isComposite(p);
 const UNNAMED_CATEGORY='null';
 const barCategoryLabel=name=>name==null||typeof name==='string'&&!name.trim()
@@ -135,6 +144,7 @@ function ensureIdentities(p){
     const groups=new Map();for(const r of p.rows){const id=r.series_id??r.series_instance;if(!present(id))throw Error('历史系列身份字段不能部分缺失');if(groups.has(id)&&groups.get(id).name!==r.series)throw Error('系列 ID 对应的标签冲突');if(!groups.has(id))groups.set(id,{key:newKey('series'),name:r.series,legacy:id,color:p.series[groups.size]?.color||'#4263eb'});}
     p.series=[...groups.values()];
   }
+  if(isWaterfall(p))return syncWaterfall(p);
   for(const r of p.rows){
     if(!r._seriesKey){
       let matches=explicitSeries?p.series.filter(s=>s.legacy===(r.series_id??r.series_instance)):p.series.filter(s=>s.name===(r.series??p.series[0]?.name));
@@ -208,7 +218,7 @@ function newObject(p,kind,name){
 function addObject(p,kind,name){ensureIdentities(p);const obj=newObject(p,kind,name);(kind==='series'?p.series:p.categoryObjects).push(obj);p.categories=p.categoryObjects.map(c=>c.name);return obj;}
 function removeObject(p,kind,key){ensureIdentities(p);const list=kind==='series'?p.series:p.categoryObjects;if(kind==='series'&&list.length===1)throw Error('至少保留一个系列');const ref=kind==='series'?'_seriesKey':'_categoryKey';if(isRadarStack(p)&&kind==='series')for(const row of p.rows.filter(r=>r[ref]===key))detachRadarBoundaries(p,categoryIdentity(row));const keep=p.rows.map((r,i)=>r[ref]===key?-1:i).filter(i=>i>=0);p.rows=keep.map(i=>p.rows[i]);if(p.evidence)p.evidence=keep.map(i=>p.evidence[i]);list.splice(list.findIndex(o=>o.key===key),1);p.categories=p.categoryObjects.map(c=>c.name);}
 function parseObjectNames(text){return text.split(/\r\n?|\n/).map(name=>name.trim()).filter(Boolean);}
-const objectNames=(p,text)=>categoryScatter(p)||isViolin(p)?text.split(/\r\n?|\n/).map(name=>barCategoryLabel(name.trim())):parseObjectNames(text);
+const objectNames=(p,text)=>categoryScatter(p)||isViolin(p)||isWaterfall(p)?text.split(/\r\n?|\n/).map(name=>barCategoryLabel(name.trim())):parseObjectNames(text);
 function applyObjectNames(p,kind,text){
   const names=objectNames(p,text);if(!names.length)throw Error('请至少输入一个名称');
   if(kind==='series'&&p.kind.endsWith('_1')&&names.length>1)throw Error('单系列类型只允许一个系列，请先选择多系列图表');
@@ -314,6 +324,7 @@ function renderSpec(gt,p){
     if(nominalType(out.encoding.x.type)&&out.encoding.x.sort===null)
       out.encoding.x.scale={...out.encoding.x.scale,domain:unique(rows.map(row=>row[out.encoding.x.field]))};
   }
+  if(waterfallGT(out))styleWaterfall(out,p);
   if(extendedStack(p)||isStackEntryGT(out))return stackEntryPreview(out,p);
   return smoothGT(out)?styleSmoothPreview(out):
     markType(out.mark)==='point'&&out.encoding?.size?styleBubblePreview(out,p):out;
@@ -640,7 +651,7 @@ function defaultProject(kind='scatter_1') {
   if(kind==='histogram_line')return pairedProject(defaultProject('histogram_v_1'),{...defaultProject('line_1'),rows:[],evidence:[]});
   if (!KINDS.includes(kind.replace(/_error$/,''))&&!LEGACY_BUBBLE_KINDS.includes(kind) || kind.endsWith('_error')&&!['barh_1','barh_n','barv_1','barv_n'].includes(kind.slice(0,-6))) throw Error('未知图表类型');
   const errorBars=kind.endsWith('_error');if(errorBars)kind=kind.slice(0,-6);
-  const multi=splitViolin({kind})||(kind!=='bubble_n'&&kind.endsWith('_n'))||isRadarStack({kind})||isStack({kind})||hasLayerOrder({kind});
+  const multi=stackedWaterfall({kind})||splitViolin({kind})||(kind!=='bubble_n'&&kind.endsWith('_n'))||isRadarStack({kind})||isStack({kind})||hasLayerOrder({kind});
   const series=isMultiRingPie({kind})?[]:[{name:'Series 1',color:'#4263eb'},...(multi?[{name:'Series 2',color:'#e8590c'}]:[])];
   if(kind==='barline_n')series.forEach((s,i)=>s.role=i?'line':'bar');
   if(hasLayerOrder({kind}))series.forEach((s,i)=>s.stackOrder=i);
@@ -669,7 +680,7 @@ function defaultProject(kind='scatter_1') {
   const percent=isPercentStack({kind}),axis=valueAxis({kind});
   if(percent)Object.assign(axes[axis],{p1:null,p2:null,v1:null,v2:null});
   return ensureIdentities({kind,title:'',xTitle:'',yTitle:'',xType:kind==='barline_n'?'ordinal':'quantitative',...(isLine({kind})?{yType:'quantitative'}:{}),legend:multi,errorBars,...(kind==='barline_n'?{dualYAxis:false,rightYTitle:''}:{}),...(isPie({kind})?{valueMode:'percent',valueTitle:'',donut:false}:{}),
-    rows:isStat({kind})?[]:series.flatMap((s,j)=>categories.map((category,i)=>isBar({kind})?
+    rows:isStat({kind})||isWaterfall({kind})?[]:series.flatMap((s,j)=>categories.map((category,i)=>isBar({kind})?
       {category,value:20+i*15+j*10,series:s.name,...(isStack({kind})?{stack_order:j}:{})}:
       {x:i*4+1,y:20+i*15+j*10,series:s.name})),
     axes,categories,series});
@@ -900,6 +911,7 @@ function validateModel(p) {
   for(const key of ['title','xTitle','yTitle'])if(present(p[key])&&!(typeof p[key]==='string'||Array.isArray(p[key])&&p[key].length&&p[key].every(v=>typeof v==='string')))issue('error',`${key} 需要文字或非空文字数组`);
   if(isArea(p)){validateArea(p,issue);validateAxes(p,issue);return out;}
   if(isHistogram(p)){validateHistogram(p,issue);return out;}
+  if(isWaterfall(p)){validateWaterfall(p,issue);return out;}
   if(isMosaic(p)){validateMosaic(p,issue);return out;}
   if(isForest(p)){try{validateForest(p,issue);}catch(e){issue('error',e.message);}return out;}
   if(isBubble(p)){
@@ -1004,6 +1016,9 @@ function stackNeedsEndpoints(p) {
   return false;
 }
 function annotationOrder(p) {
+  if(isWaterfall(p))return {series:'按累计起点到终点的顺序填写。每柱可单独调整段顺序、勾选缺失。',
+    category:(isHorizontal(p)?'从上到下':'从左到右')+'填写，一行一柱。空行代表未命名位置。',
+    records:'总量从 0 开始，变化继承上柱终点。手填带符号数值无需校准；取点前校准数值轴，每次只点本柱终点或当前段终点。'};
   if(isViolin(p))return {
     series:groupedViolin(p)?'每行一个系列，按组内中心标定顺序填写。空行保留。':splitViolin(p)?'每行一个系列，先左后右，横向先上后下。空行保留。':'可按原图填写单系列名称。',
     category:'按从左到右或从上到下的顺序输入，每行一个类别。空行保留。',
@@ -1365,7 +1380,7 @@ function importSpec(input,preferredKind){
   if(Array.isArray(tables)&&!spec.usermeta.semantic)delete spec.usermeta.table_export;
   if(spec.usermeta&&!Object.keys(spec.usermeta).length)delete spec.usermeta;
   const p=violinGT(spec)?importViolinSpec(spec):mosaicGT(spec)?importMosaicSpec(spec,flags):forestGT(spec)?importForestSpec(spec,preferredKind,flags,input.data?.values):
-    radarGT(spec)?importRadarSpec(spec,flags.y):stackEntryGT?importStackEntry(spec,preferredKind,flags):
+    waterfallGT(spec)?importWaterfall(spec,preferredKind):radarGT(spec)?importRadarSpec(spec,flags.y):stackEntryGT?importStackEntry(spec,preferredKind,flags):
     isSeriesAxisSpec(spec)?importSeriesAxisSpec(spec,flags):baseImport(spec,preferredKind,flags);
   if(isForest(p)&&guides.x)delete guides.x.domain;
   p.percentLabels=flags;
@@ -1414,6 +1429,7 @@ function baseSpec(p,observation=row=>row) {
   const errors=validate(p).filter(x=>x.severity==='error');
   if(errors.length) throw Error(errors.map(x=>x.message).join('\n'));
   if(isViolin(p))return makeViolinSpec(ensureIdentities(copy(p)),observation);
+  if(isWaterfall(p))return waterfallSpec(ensureIdentities(copy(p)),observation);
   if(isMosaic(p))return makeMosaicSpec(p,observation);
   if(isForest(p))return makeForestSpec(p,observation);
   if(isSmoothLine(p))return makeSmoothSpec(ensureIdentities(copy(p)),observation);
@@ -2664,6 +2680,7 @@ function syncPercentStackRatios(project,previous){
   }
 }
 function hasRows(p){
+  if(isWaterfall(p))return p.rows.some(row=>finite(row.value)||finite(row.measuredEnd)||row.missing);
   if(p.layerPeer&&hasRows(p.layerPeer))return true;
   return p.rows.length>0||isViolin(p)&&Object.values(p.violin.stats).some(s=>Object.values(s.values).some(finite))||isMultiRingPie(p)&&!!(p.series.length||p.categoryObjects.length)||isArea(p)&&Object.values(p.areaModes??{}).some(mode=>mode.rows.length>0)||
     (isLine(p)||categoryScatter(p))&&Object.values(p.lineModes??{}).some(mode=>mode.rows.length>0)||
@@ -3419,6 +3436,10 @@ const labels={
   histogram_v_n:'重叠纵向直方图',histogram_h_n:'重叠横向直方图',
   histogram_v_stack:'堆叠纵向直方图',histogram_h_stack:'堆叠横向直方图'};
 for(const kind of ['barh_1','barh_n','barv_1','barv_n'])labels[kind+'_error']=labels[kind]+' · 误差棒';
+Object.assign(labels,{
+  barv_waterfall_1:'纵向瀑布图',barh_waterfall_1:'横向瀑布图',
+  barv_waterfall_stack:'纵向堆叠瀑布图',barh_waterfall_stack:'横向堆叠瀑布图'
+});
 let projects=[],currentProjectId=null,focusMode=false,focusZoom=1,imageLoadVersion=0,activationVersion=0;
 let hover=null,selectedHandle='pixel',dragOrigin=null,projectionInfo=null;
 let spaceHeld=false,hideAnnotations=false,viewDrag=null,activeShortcutScope=null;
@@ -3669,6 +3690,7 @@ function change(fn,{form=false,keepTable=false,scope='data',resetHistory=false}=
   const old=checkpoint();
   try{
     fn();
+    if(isWaterfall(p))ensureIdentities(p);
     if(isPercentStack(p)&&!extendedStack(p))syncPercentStackRatios(p,old.project);
   }catch(error){
     p=old.project;
@@ -4351,7 +4373,37 @@ $('tableBody').addEventListener('focusin',e=>{
 $('tableBody').addEventListener('change',e=>{
   if(e.target.dataset.heatmapCell!==undefined)editHeatmapValue(Number(e.target.dataset.heatmapCell),e.target.value);
 });
+function moveRecordInput(input,step){
+  const rows=$('tableBody').rows,origin=input.closest('tr').sectionRowIndex;
+  const field=['data-key','data-wf','data-mosaic-field'].find(name=>input.hasAttribute(name));
+  const selector=field?'input['+field+'="'+CSS.escape(input.getAttribute(field))+'"]':'input';
+  const column=input.closest('td').cellIndex;
+  const find=row=>{
+    const container=field?row:row?.cells[column];
+    return [...container?.querySelectorAll(selector)??[]].find(candidate=>
+      ['text','number'].includes(candidate.type)&&!candidate.disabled&&!candidate.readOnly&&
+      candidate.dataset.outlier===input.dataset.outlier&&candidate.getClientRects().length);
+  };
+  for(let index=origin+step;rows[index];index+=step){
+    if(!find(rows[index]))continue;
+    input.blur();
+    const next=find(rows[index]);
+    if(!next)return;
+    next.focus({preventScroll:true});
+    next.click();
+    next.select();
+    next.scrollIntoView({block:'nearest',inline:'nearest'});
+    return;
+  }
+}
 $('tableBody').addEventListener('keydown',e=>{
+  if(!e.defaultPrevented&&!e.isComposing&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!e.shiftKey&&
+      ['ArrowUp','ArrowDown'].includes(e.key)&&e.target instanceof HTMLInputElement&&
+      ['text','number'].includes(e.target.type)&&!e.target.readOnly){
+    e.preventDefault();
+    moveRecordInput(e.target,e.key==='ArrowUp'?-1:1);
+    return;
+  }
   if(categoryScatter(p)&&e.target.dataset.key&&!e.isComposing&&(e.key==='Enter'||e.key==='Tab'&&!e.shiftKey)){
     if(e.target.value!==e.target.defaultValue){
       e.preventDefault();
@@ -4375,6 +4427,9 @@ $('tableBody').addEventListener('paste',e=>{
 const seriesBulkHint=$('seriesBulkHint').textContent;
 function scatterName(name){return (categoryScatter(p)||isViolin(p))&&name===UNNAMED_CATEGORY?'':name;}
 function syncForm(){
+  $('waterfallControls').hidden=!isWaterfall(p);
+  $('waterfallSeries').hidden=!stackedWaterfall(p);
+  if(stackedWaterfall(p))$('waterfallCount').value=p.series.length;
   $('scatterOrientationLabel').hidden=!categoryScatter(p);
   if(categoryScatter(p))$('scatterOrientation').value=lineCategoryAxis(p);
   $('seriesBulkHint').textContent=ordinaryStack(p)?'按名称保留原有数据，重名系列按出现顺序匹配。新增系列留空，删除或改名会移除原系列的全部记录。':categoryScatter(p)||isViolin(p)?'按位置应用。空行保留为未命名系列，同名系列相互独立。':seriesBulkHint;
@@ -4389,6 +4444,11 @@ $('areaModeNote').hidden=!isArea(p);$('addSeries').hidden=p.kind.endsWith('_1');
 const active=$('activeSeries').value;options($('activeSeries'),p.series.map((s,i)=>[s.key,scatterName(s.name)+'（'+(i+1)+'）']),active);options($('activeCategory'),p.categoryObjects.map((c,i)=>[c.key,scatterName(c.name)+'（'+(i+1)+'）']),$('activeCategory').value);
 $('seriesList').innerHTML=p.series.map((s,i)=>`<div class="series-row"><input type="color" aria-label="系列颜色" value="${esc(s.color||'#008b7e')}" data-series="${i}" data-prop="color">${typeof trainingMode!=='undefined'&&trainingMode?`<button type="button" data-eyedrop-series="${i}" title="从原图吸取该系列颜色">🎯</button>`:''}<input aria-label="系列名称" value="${esc(scatterName(s.name))}" data-series="${i}" data-prop="name">${isComposite(p)?`<select aria-label="系列角色" data-series="${i}" data-prop="role"><option value="bar" ${s.role==='bar'?'selected':''}>柱</option><option value="line" ${s.role==='line'?'selected':''}>线</option></select>`:hasSeriesAxes(p)?`<select aria-label="系列 Y 轴" data-series="${i}" data-prop="yAxis"><option value="left" ${s.yAxis==='left'?'selected':''}>左 Y 轴</option><option value="right" ${s.yAxis==='right'?'selected':''}>右 Y 轴</option></select>`:''}<button data-move-series="${i}" data-delta="-1" title="上移">↑</button><button data-move-series="${i}" data-delta="1" title="下移">↓</button><button data-remove-series="${i}" title="删除系列">×</button></div>${typeof trainingMode!=='undefined'&&trainingMode?`<div class="series-row" style="margin:-2px 0 8px 34px;font-size:11px"><select aria-label="线型" data-series="${i}" data-prop="strokeDash" style="padding:3px"><option value="solid" ${(s.strokeDash||'solid')==='solid'?'selected':''}>实线</option><option value="dashed" ${s.strokeDash==='dashed'?'selected':''}>虚线</option><option value="dotted" ${s.strokeDash==='dotted'?'selected':''}>点线</option><option value="dashdot" ${s.strokeDash==='dashdot'?'selected':''}>点划线</option></select><select aria-label="点形" data-series="${i}" data-prop="shape" style="padding:3px"><option value="none" ${(!s.shape||s.shape==='none')?'selected':''}>无/默认点</option><option value="circle" ${s.shape==='circle'?'selected':''}>圆点</option><option value="square" ${s.shape==='square'?'selected':''}>方块</option><option value="triangle-up" ${s.shape==='triangle-up'?'selected':''}>上三角</option><option value="triangle-down" ${s.shape==='triangle-down'?'selected':''}>下三角</option><option value="diamond" ${s.shape==='diamond'?'selected':''}>菱形</option><option value="cross" ${s.shape==='cross'?'selected':''}>十字</option></select><input type="number" aria-label="透明度" min="0.1" max="1" step="0.1" value="${s.opacity??1}" data-series="${i}" data-prop="opacity" style="width:54px;padding:3px" title="透明度 (0.1-1.0)"></div>`:''}`).join('');
 syncStatForm();syncBubbleForm();syncCompositeForm();syncHeatmapForm();syncPercentStackRatioCategories();syncRadarForm();syncSmoothForm();syncForestForm();syncStackEntryForm();syncMosaicForm();syncLayerControls();syncViolinForm();if(typeof syncVisualForm==='function')syncVisualForm();
+if(isWaterfall(p)){
+  $('addRow').hidden=true;
+  $('legend').parentElement.hidden=!stackedWaterfall(p);
+  $('tableNote').textContent='选行后可重新取点。手填保留原值，取点保留终点。总量（含小计）重置累计基准。';
+}
 if(categoryScatter(p))$('tableNote').textContent='每个组合预留一行，未填写或已标空的行不导出。输入后按 Enter 或 Tab 跳到下一待标组合。选回组合后可新增记录或再次取点。';
 if(stackGrid(p)){
   $('addRow').hidden=true;
@@ -4613,7 +4673,7 @@ function columns(){if(extendedStack(p))return [
   ...(!stackEntrySingle(p)?['category']:[]),'value',...(p.stackEntry.mode==='dual'?['absolute_value']:[]),'series'
 ];if(isForest(p))return forestColumns(p);if(isBubble(p))return [...bubblePositionAxes(p),bubbleField(p),...(bubbleColorActive(p)?['color']:[]),...(bubbleUsesSeries(p)?['series']:[]),'bubbleStatus'];if(isSmoothLine(p)){const axis=lineCategoryAxis(p);return ['x',...(axis==='x'?['_curvePosition']:[]),'y',...(axis==='y'?['_curvePosition']:[]),...(p.kind.endsWith('_n')||p.legend?['series']:[])];}if(isRadar(p))return ['category','value',...(!isSingleRadar(p)||p.legend?['series']:[]),...(isRadarStack(p)?['stack_order']:[])];if(isComposite(p))return ['category','value','series',...(hasErrors(p)?['lower','upper']:[]),...($('advancedFields').checked?['path_order']:[])];if(isPie(p))return isMultiRingPie(p)?['category','value','pieStatus']:['category','value'];if(isBox(p))return ['category',...BOX_FIELDS,'outliers'];const series=p.kind.endsWith('_1')?[]:['series'];if(isArea(p))return [categoryField(p),'y','baseline',...series,...(p.kind==='area_stack'?['stack_order']:[])];if(isHistogramStack(p))return ['histogram_bin','value','series','stack_order'];if(isHistogram(p))return [...HISTOGRAM_FIELDS,...series];return bar()?['category','value',...series,...(isStack(p)?['start','end']:[]),...(isPercentStack(p)?['difference','stack_order']:[]),...(hasErrors(p)?['lower','upper']:[])]:['x','y',...series,...(!p.layerPeer&&p.kind.startsWith('line')&&$('advancedFields').checked?['path_order']:[])];}
 const columnNames={extra_value:'附加值',bubbleStatus:'标注状态',color:'颜色数值',pieStatus:'标注状态',absolute_value:'绝对值',role:'统计角色',group:'分组',weight:'权重',lower_clipped:'下限截断',upper_clipped:'上限截断',size:'大小',size_relative:'面积占比',_curvePosition:'采样位置',category:'类别',histogram_bin:'所属分箱',bin_start:'分箱起始 bin_start',bin_end:'分箱结束 bin_end',value:'数值',series:'系列',x:'X',y:'Y',baseline:'下界 baseline',start:'段起点',end:'段终点',difference:'端点差值',stack_order:'堆叠顺序',path_order:'路径顺序',lower:'下限',upper:'上限',q1:'Q1',median:'中位数',q3:'Q3',outliers:'异常值'};
-function table(){if(categoryScatter(p))return renderScatterGrid();if(isViolin(p))return violinTable();if(stackGrid(p))return renderStackGrid();if(isMosaic(p)){renderMosaicTable();return;}if(isHeatmap(p)){syncHeatmapTable();return;}const cols=columns(),bubble=isBubble(p),forest=isForest(p)?{...forestFlags(p),groupNames:forestGroupNames(p)}:null;$('tableHead').innerHTML='<tr><th># / 来源</th>'+cols.map(k=>`<th>${forest&&k==='extra_value'?esc(p.forest.extraTitle||columnNames[k]):isArea(p)&&k==='y'?'上界 Y':isHistogram(p)&&k==='value'?'统计值 value':(extendedStack(p)?stackEntryPercent(p):isPercentStack(p))&&k==='value'?'占比 (%)':columnNames[k]}</th>`).join('')+'</tr>';
+function table(){if(isWaterfall(p))return renderWaterfallTable();if(categoryScatter(p))return renderScatterGrid();if(isViolin(p))return violinTable();if(stackGrid(p))return renderStackGrid();if(isMosaic(p)){renderMosaicTable();return;}if(isHeatmap(p)){syncHeatmapTable();return;}const cols=columns(),bubble=isBubble(p),forest=isForest(p)?{...forestFlags(p),groupNames:forestGroupNames(p)}:null;$('tableHead').innerHTML='<tr><th># / 来源</th>'+cols.map(k=>`<th>${forest&&k==='extra_value'?esc(p.forest.extraTitle||columnNames[k]):isArea(p)&&k==='y'?'上界 Y':isHistogram(p)&&k==='value'?'统计值 value':(extendedStack(p)?stackEntryPercent(p):isPercentStack(p))&&k==='value'?'占比 (%)':columnNames[k]}</th>`).join('')+'</tr>';
 const visible=tableRowIndices(p);
 $('tableBody').innerHTML=visible.map((i,j)=>{
 const r=p.rows[i];
@@ -4672,7 +4732,7 @@ function syncCategoryList(){
   $('categories').value=(pie&&!isMultiRingPie(p)?p.rows.map(row=>row.category):p.categoryObjects.map(c=>scatterName(c.name))).join('\n');
   $('categoryBulkLabel').textContent=pie?'批量输入类别名称':'批量输入对象名称';
   $('applyCategoryNames').textContent=pie?'应用类别名称':'应用对象名称';
-  $('categoryBulkHint').textContent=categoryScatter(p)||isViolin(p)?'按位置应用。空行保留为未命名类别，同名类别相互独立。':isMultiRingPie(p)?
+  $('categoryBulkHint').textContent=categoryScatter(p)||isViolin(p)||isWaterfall(p)?'按位置应用。空行保留为未命名类别，同名类别相互独立。':isMultiRingPie(p)?
     '按行修改共享类别名称；新增类别需在各环录入数值或标记为空。名称必须唯一。':pie?'按数据表顺序改名；多出的行新增待填数值的类别。减少行数会确认删除末尾记录。空行忽略，名称必须唯一。':
     '按当前位置顺序改名；多出的行新增对象，减少行数会确认删除末尾对象及记录。空行忽略，同名对象保持独立。';
   list.hidden=pie;
@@ -4703,7 +4763,7 @@ async function previewCompletedLayer(version){
 }
 let renderVersion=0;
 async function render(){const version=++renderVersion;renderOk=false;let issues=validate(p);if(!p.layerPeer&&p.rows.length===0&&!isHeatmap(p)&&!isMultiRingPie(p))issues=[{severity:'warning',message:'添加数据记录后生成 GT。'}];$('issues').innerHTML=issues.length?issues.map(i=>`<li class="${i.severity}">${esc(i.message)}</li>`).join(''):'<li class="ok">数据结构检查通过。请继续核对原图与科学数值。</li>';$('validationBadge').textContent=issues.filter(i=>i.severity==='error').length+' 个错误';
-try{const gt=typeof activeSpecForExport==='function'?activeSpecForExport(p):makeSpec(p);$('jsonPreview').textContent=JSON.stringify(gt,null,2);if(!window.vegaEmbed)throw Error('本地 Vega 渲染组件未加载');const radar=radarGT(gt),forest=forestGT(gt),mosaic=mosaicGT(gt),stackEntry=extendedStack(p),spec=radar||forest||mosaic||stackEntry||isViolin(p)?renderSpec(gt,p):{...renderSpec(gt,p),width:230,height:210};for(const a of ['x','y']){if(!isViolin(p)&&!p.layerPeer&&!radar&&!forest&&!mosaic&&!stackEntry&&!isSmoothLine(p)&&!isHeatmap(p)&&!isStat(p)&&!isArea(p)&&!isHistogram(p)&&spec.encoding[a])spec.encoding[a].title=isPercentStack(p)?spec.encoding[a].title??null:p[a+'Title']||null;}if(!isViolin(p)&&!p.layerPeer&&!radar&&!forest&&!mosaic&&!stackEntry&&!hasSeriesAxes(p)&&!isHeatmap(p)&&!isStat(p)&&!isArea(p)&&!isHistogram(p)&&spec.encoding.color&&!isBubble(p)){spec.encoding.color.legend=p.legend?{...(spec.encoding.color.legend||{}),title:null}:null;if(categoryScatter(p)){
+try{const gt=typeof activeSpecForExport==='function'?activeSpecForExport(p):makeSpec(p);$('jsonPreview').textContent=JSON.stringify(gt,null,2);if(!window.vegaEmbed)throw Error('本地 Vega 渲染组件未加载');const radar=radarGT(gt),forest=forestGT(gt),mosaic=mosaicGT(gt),stackEntry=extendedStack(p),spec=radar||forest||mosaic||stackEntry||isViolin(p)?renderSpec(gt,p):{...renderSpec(gt,p),width:230,height:210};for(const a of ['x','y']){if(!isViolin(p)&&!p.layerPeer&&!radar&&!forest&&!mosaic&&!stackEntry&&!isSmoothLine(p)&&!isHeatmap(p)&&!isStat(p)&&!isArea(p)&&!isHistogram(p)&&spec.encoding[a])spec.encoding[a].title=isPercentStack(p)?spec.encoding[a].title??null:p[a+'Title']||null;}if(!isViolin(p)&&!p.layerPeer&&!radar&&!forest&&!mosaic&&!stackEntry&&!hasSeriesAxes(p)&&!isHeatmap(p)&&!isStat(p)&&!isArea(p)&&!isHistogram(p)&&spec.encoding.color&&!isBubble(p)&&!isWaterfall(p)){spec.encoding.color.legend=p.legend?{...(spec.encoding.color.legend||{}),title:null}:null;if(categoryScatter(p)){
   const ids=spec.encoding.color.field==='series_id';
   spec.encoding.color.scale={domain:p.series.map((s,i)=>ids?'S'+(i+1):s.name),range:p.series.map(s=>s.color||'#008b7e')};
 }else{
@@ -4727,7 +4787,8 @@ const result=await window.vegaEmbed(holder,previewSpec,{actions:false,renderer:'
   catch(error){if(version===renderVersion)$('renderState').textContent=error.message;}
 }}
 function assist(){
-  ensureIdentities(p);p.assist??={};const a=p.assist;
+  if(!isWaterfall(p))ensureIdentities(p);
+  p.assist??={};const a=p.assist;
   a.sequence??=bar()||isNominalArea(p)?'category':'series';if(isPercentStack(p)||isStack(p)&&a.sequence!=='manual')a.sequence='category';a.errorOrder??='per-bar';a.projections??=true;a.magnify??=true;a.dragAxis??='free';a.categoryPixels??={};if(isBox(p)){a.boxField??='lower';a.outlierTarget??='new';}
   if(isRadar(p))a.sequence=isRadarStack(p)?'category':'series';
   if(discreteSmooth(p))a.sequence='series';
@@ -4736,9 +4797,13 @@ function assist(){
   if(!p.series.some(s=>s.key===a.series))a.series=p.series.find(s=>s.name===a.series)?.key??p.series[0]?.key??'';
   if(!p.categoryObjects.some(c=>c.key===a.category))a.category=p.categoryObjects.find(c=>c.name===a.category)?.key??p.categoryObjects[0]?.key??'';
   if(extendedStack(p)&&stackEntrySingle(p))a.category=stackEntryCategory(p)?.key??'';
+  if(isWaterfall(p)){
+    const valid=p.rows.filter(row=>!row.missing&&row._categoryKey===a.category);
+    if(!valid.some(row=>row._seriesKey===a.series))a.series=valid[0]?._seriesKey??'';
+  }
   return a;
 }
-function targetPairs(){const a=assist(),cats=(extendedStack(p)?stackEntryTargets(p):p.categoryObjects).map(c=>c.key),series=p.series.map(s=>s.key);if(isRadarStack(p))return cats.flatMap(category=>radarSeriesOrder(p,category).map(series=>({category,series})));if(isBox(p))return cats.map(category=>({category,series:a.series}));return a.sequence==='series'?series.flatMap(series=>cats.map(category=>({series,category}))):cats.flatMap(category=>series.map(series=>({series,category})));}
+function targetPairs(){if(isWaterfall(p))return waterfallTargets(p);const a=assist(),cats=(extendedStack(p)?stackEntryTargets(p):p.categoryObjects).map(c=>c.key),series=p.series.map(s=>s.key);if(isRadarStack(p))return cats.flatMap(category=>radarSeriesOrder(p,category).map(series=>({category,series})));if(isBox(p))return cats.map(category=>({category,series:a.series}));return a.sequence==='series'?series.flatMap(series=>cats.map(category=>({series,category}))):cats.flatMap(category=>series.map(series=>({series,category})));}
 function targetIndex(t){if(isBox(p))return p.rows.findIndex(r=>categoryIdentity(r)===t.category);return p.rows.findIndex(r=>identity(r)===t.series&&categoryIdentity(r)===t.category);}
 const percentTargetKey=t=>JSON.stringify([t.category,t.series]);
 const stackSkipField=()=>isPercentStack(p)?'skippedPercentSegments':'skippedStackSegments';
@@ -4866,6 +4931,10 @@ function syncPercentStackAssist(target){
 }
 function areaComplete(row){return finite(row?.y)&&finite(row?.baseline);}
 function targetComplete(t){
+  if(isWaterfall(p)){
+    const row=p.rows[targetIndex(t)];
+    return finite(row?.value)||finite(row?.measuredEnd);
+  }
   if(isViolin(p))return p.rows.filter(r=>violinMatches(r,t)&&[r.value,r.width_left,r.width_right].every(finite)).length>=2;
   if(categoryScatter(p)&&scatterAbsent(p,t))return true;
   if(discreteSmooth(p))return smoothFixedDone(p,t);
@@ -4879,7 +4948,7 @@ function targetComplete(t){
   if(isBox(p))return !!row&&BOX_FIELDS.every(k=>finite(row[k]));
   return hasErrors(p)&&(!isComposite(p)||compositeRole(p,t.series)==='bar')?errorComplete(t):!!row;
 }
-function nextTarget(){const a=assist(),pairs=targetPairs(),at=pairs.findIndex(t=>t.series===a.series&&t.category===a.category);for(let offset=1;offset<=pairs.length;offset++){const t=pairs[(Math.max(at,0)+offset)%pairs.length];if(isViolin(p)||categoryScatter(p)||discreteSmooth(p)||isRadar(p)||isStack(p)?!targetComplete(t):targetIndex(t)<0||(isBox(p)||isNominalArea(p))&&!targetComplete(t)){if(isBox(p))a.boxField='lower';if(isStack(p))delete a.percentStackEndpoint;a.series=t.series;a.category=t.category;syncAssist();return true;}}syncAssist();return false;}
+function nextTarget(){const a=assist(),pairs=targetPairs(),at=pairs.findIndex(t=>t.series===a.series&&t.category===a.category);for(let offset=1;offset<=pairs.length;offset++){const t=pairs[(Math.max(at,0)+offset)%pairs.length];if(isViolin(p)||categoryScatter(p)||discreteSmooth(p)||isRadar(p)||isWaterfall(p)||isStack(p)?!targetComplete(t):targetIndex(t)<0||(isBox(p)||isNominalArea(p))&&!targetComplete(t)){if(isBox(p))a.boxField='lower';if(isStack(p))delete a.percentStackEndpoint;a.series=t.series;a.category=t.category;syncAssist();return true;}}syncAssist();return false;}
 function errorTask(){if(!hasErrors(p)||isStack(p))return null;const a=assist(),pairs=targetPairs();
   const fields=t=>isComposite(p)&&compositeRole(p,t.series)==='line'?['value']:['value','upper','lower'];
   const missing=t=>{const i=targetIndex(t);return i<0||!finite(p.rows[i][t.field]);};
@@ -5077,6 +5146,7 @@ function syncAssist(){
   syncHistogramWorkflow();
   $('targetGrid').hidden=!categorical();$('targetGrid').innerHTML=pairs.map((t,i)=>`<button class="target-cell ${targetComplete(t)?'done':''} ${t.series===a.series&&t.category===a.category?'current':''}" data-target="${i}" title="${esc(targetLabel(t.category)+' · '+seriesName(p,t.series))}">${(isRadar(p)&&radarTargetPrefix(t))||((skippedStackTarget(t)||discreteSmooth(p)&&smoothTargetSkipped(p,t))?'缺 ':targetComplete(t)?'✓ ':'')}${esc(targetLabel(t.category))} <small>${isBox(p)?BOX_FIELDS.filter(k=>finite(p.rows[targetIndex(t)]?.[k])).length+'/5':esc(seriesName(p,t.series))}</small></button>`).join('');
   if(categoryScatter(p))syncScatterTargets(a,pairs);
+  if(isWaterfall(p))syncWaterfallAssist(a,pairs);
   const anchor=a.categoryPixels[anchorKey()];$('anchorStatus').textContent=Number.isFinite(anchor)?`已定位 ${anchor.toFixed(1)} px`:'尚未定位';
   $('unlockPoint').disabled=selected<0||!p.evidence?.[selected]?.fixedX;
   syncBoxTarget();syncPieAngles();syncRadarAssist();syncSmoothAssist();syncBubbleControls();syncForestAssist();syncStackEntryAssist();syncMosaicAssist();if(isViolin(p))syncViolinAssist(a);$('magnifier').hidden=hideAnnotations||!image||!a.magnify||!hover;document.querySelector('.lens-dock').hidden=!a.magnify;document.querySelector('.image-stage').classList.toggle('no-lens',!a.magnify);
@@ -5124,6 +5194,7 @@ function editHandle(i,kind,pt){
     return;
   }
   if(isRadar(p)){retakeRadarEndpoint(i,pt);return;}
+  if(isWaterfall(p)){setWaterfallPoint(p,i,pt);return;}
   if(isHistogram(p)){applyHistogramMeasurement(i,histogramMeasurementUpdate(i,kind,pt));return;}
   if(isArea(p)){editAreaHandle(i,kind,pt);return;}
   if(isBox(p)){
@@ -6399,7 +6470,7 @@ function syncStatForm(){
 }
 function boxHandle(field){const a=assist();return field==='outliers'?`outlier${a.outlierTarget}Pixel`:field+'Pixel';}
 function boxHandleField(key){return key.startsWith('outlier')?'outliers':key.replace(/Pixel$/,'');}
-function handleKeys(i){return isViolin(p)?['pixel','second']:extendedStack(p)||isBubble(p)&&p.rows[i]?._bubbleAbsent?[]:isHistogram(p)?p.rows[i]?._histogramBin?histogramHandles(p,'value'):histogramHandleKeys(p):isArea(p)?['pixel','baselinePixel']:isBox(p)?Object.keys(p.evidence?.[i]||{}).filter(k=>/^(lower|q1|median|q3|upper|outlier\d+)Pixel$/.test(k)&&p.evidence[i][k]):['pixel','startPixel','lowerPixel','upperPixel'];}
+function handleKeys(i){if(isWaterfall(p)&&p.rows[i]?.missing)return [];return isViolin(p)?['pixel','second']:extendedStack(p)||isBubble(p)&&p.rows[i]?._bubbleAbsent?[]:isHistogram(p)?p.rows[i]?._histogramBin?histogramHandles(p,'value'):histogramHandleKeys(p):isArea(p)?['pixel','baselinePixel']:isBox(p)?Object.keys(p.evidence?.[i]||{}).filter(k=>/^(lower|q1|median|q3|upper|outlier\d+)Pixel$/.test(k)&&p.evidence[i][k]):['pixel','startPixel','lowerPixel','upperPixel'];}
 function syncBoxTarget(){
   if(!isBox(p)){$('outlierTargetLabel').hidden=true;return;}
   const a=assist(),i=targetIndex(a),r=p.rows[i];$('boxField').value=a.boxField;
@@ -6577,7 +6648,7 @@ if(extendedStack(p))drawStackEntry(mark);
 else if(isPercentStack(p))drawPercentStackHeights(mark);
 if($('connect').checked&&(p.kind.startsWith('line')||isComposite(p)))for(const s of p.series.filter(s=>!isComposite(p)||s.role==='line')){const smooth=isSmoothLine(p)||isScatterLine(p)&&curveMode(s)==='monotone',vertical=smooth&&(smoothTimeAxis(p)==='y'||nominalType(p.yType)),hasPath=p.rows.some(r=>finite(r.path_order));const pts=p.rows.map((r,i)=>({r,e:p.evidence?.[i]})).filter(v=>identity(v.r)===s.key&&v.e?.pixel).sort((a,b)=>discreteSmooth(p)||smoothTimeAxis(p)?smoothRowPosition(p,a.r)-smoothRowPosition(p,b.r):hasPath?(a.r.path_order??0)-(b.r.path_order??0):smooth?(vertical?a.e.pixel.y-b.e.pixel.y:a.e.pixel.x-b.e.pixel.x):0);ctx.beginPath();if(smooth)traceSmoothCanvasPath(ctx,pts.map(v=>v.e.pixel),vertical);else pts.forEach((v,i)=>{const q=v.e.pixel;ctx[i?'lineTo':'moveTo'](q.x,q.y)});ctx.strokeStyle=s.color||'#06a77d';ctx.lineWidth=1.5/zoom;ctx.stroke();}
 const stackNumbers=categoryScatter(p)?scatterDisplayNumbers:stackGrid(p)?stackDisplayNumbers:null;
-if(!extendedStack(p))p.rows.forEach((r,i)=>{if(isBubble(p)&&r._bubbleAbsent)return;const e=p.evidence?.[i];if(isBox(p)){for(const k of handleKeys(i))mark(e[k],i===selected&&k===selectedHandle?'#007bea':'#e85b35',`${i+1}${boxHandleField(k)==='outliers'?'o'+(+k.match(/\d+/)[0]+1):statPointLabels[boxHandleField(k)]}`,i===selected&&k===selectedHandle);return;}const color=p.series.find(s=>s.key===identity(r))?.color||'#e85b35';if(isHistogram(p)){
+if(!extendedStack(p))p.rows.forEach((r,i)=>{if(isWaterfall(p)&&r.missing||isBubble(p)&&r._bubbleAbsent)return;const e=p.evidence?.[i];if(isBox(p)){for(const k of handleKeys(i))mark(e[k],i===selected&&k===selectedHandle?'#007bea':'#e85b35',`${i+1}${boxHandleField(k)==='outliers'?'o'+(+k.match(/\d+/)[0]+1):statPointLabels[boxHandleField(k)]}`,i===selected&&k===selectedHandle);return;}const color=p.series.find(s=>s.key===identity(r))?.color||'#e85b35';if(isHistogram(p)){
   for(const k of handleKeys(i))mark(e?.[k],color,`${i+1}${histogramPointLabels[k]}`,i===selected&&k===selectedHandle);
   return;
 }mark(pointPixel(r,e),color,isArea(p)?`${i+1}U`:String(stackNumbers?.[i]??i+1),i===selected&&(!isArea(p)||selectedHandle==='pixel'));if(isArea(p)&&e?.baselinePixel)mark(e.baselinePixel,color,`${i+1}L`,i===selected&&selectedHandle==='baselinePixel');
@@ -6618,7 +6689,7 @@ function setTool(t){
       return;
     }
   }
-  if((isBox(p)||isNominalArea(p)||isPercentStack(p))&&!requiredAxes(p).includes(calTarget[0]))calTarget=valueAxis(p)+'1';if(isPie(p)&&t!=='select'&&t!=='pie-angle'||t.startsWith('area-')&&!isArea(p))t='select';tool=t;hover=null;document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('active',b.dataset.tool===t));$('calibrationPanel').open=t==='calibrate'||$('calibrationPanel').open;const hints={'series-retake':'点击原图重取选中记录，按该系列所属的 Y 轴换算。','area-upper':'选中数据行后，在同一 X 处点击新的上界。','area-baseline':'选中数据行后，在同一 X 处点击新的下界。',select:'点击已有标记或选择表格字段后拖动、Ctrl＋方向键微调。重合点优先编辑已选字段；Shift 拖动限制方向。',point:isHistogram(p)?(activeHistogramRun()?'按当前测量项点击原图，也可在表格直接输入。':'添加或选中记录，选择测量项后点击原图。'):isArea(p)?(p.kind==='area_stack'?'选择当前层，在同一 X 依次点该层的累计上界和实际下界。':'在同一 X 依次取上界和下界。下界也可在表格中输入。'):isStack(p)?(horizontal()?'横向堆叠：从左到右依次点击起点、各交界点、终点。':'纵向堆叠：从下到上依次点击起点、各交界点、终点。')+'同一堆叠自动复用交界点；系列按此方向排列。':'点击原图取点，近已有标记可直接拖动；Alt 点击强制新增。类别和系列自动推进，进度格可随时跳转。',calibrate:hasSeriesAxes(p)?'选择共享 X、左 Y（Y1 / Y2）或右 Y（R1 / R2）的刻度，点击原图后填写真实值。':'选择下方 X1 / X2 / Y1 / Y2，点击原图刻度，再填写真实数值。',lower:'先选中记录，然后点击误差区间下限。',upper:'先选中记录，然后点击误差区间上限。'};$('hint').textContent=isPie(p)?(t==='pie-angle'?'先点击圆心，再沿顺时针点击每条分界线。':'可在表格人工录入原始数值，或使用角度测量。'):isBox(p)&&t==='point'?'点击只测量当前项，五数统计量自动推进；近邻和重合点均可连续标注。选择任意项可重测，outliers 可连续新增；编辑请切换「选择 / 拖动」。':hints[t]|| (t==='lock-x'?'先填写已知 X 数值，再点击原图对应 X 刻度；然后沿竖直线寻找 Y。':'点击当前类别在原图中的刻度或柱中心位置，之后只测数值。');if(isForest(p))$('hint').textContent={point:'按中心估计值 → 数值下限 → 数值上限取点。菱形取中心和区间顶点。',
+  if((isWaterfall(p)||isBox(p)||isNominalArea(p)||isPercentStack(p))&&!requiredAxes(p).includes(calTarget[0]))calTarget=valueAxis(p)+'1';if(isPie(p)&&t!=='select'&&t!=='pie-angle'||t.startsWith('area-')&&!isArea(p))t='select';tool=t;hover=null;document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('active',b.dataset.tool===t));$('calibrationPanel').open=t==='calibrate'||$('calibrationPanel').open;const hints={'series-retake':'点击原图重取选中记录，按该系列所属的 Y 轴换算。','area-upper':'选中数据行后，在同一 X 处点击新的上界。','area-baseline':'选中数据行后，在同一 X 处点击新的下界。',select:'点击已有标记或选择表格字段后拖动、Ctrl＋方向键微调。重合点优先编辑已选字段；Shift 拖动限制方向。',point:isHistogram(p)?(activeHistogramRun()?'按当前测量项点击原图，也可在表格直接输入。':'添加或选中记录，选择测量项后点击原图。'):isArea(p)?(p.kind==='area_stack'?'选择当前层，在同一 X 依次点该层的累计上界和实际下界。':'在同一 X 依次取上界和下界。下界也可在表格中输入。'):isStack(p)?(horizontal()?'横向堆叠：从左到右依次点击起点、各交界点、终点。':'纵向堆叠：从下到上依次点击起点、各交界点、终点。')+'同一堆叠自动复用交界点；系列按此方向排列。':'点击原图取点，近已有标记可直接拖动；Alt 点击强制新增。类别和系列自动推进，进度格可随时跳转。',calibrate:hasSeriesAxes(p)?'选择共享 X、左 Y（Y1 / Y2）或右 Y（R1 / R2）的刻度，点击原图后填写真实值。':'选择下方 X1 / X2 / Y1 / Y2，点击原图刻度，再填写真实数值。',lower:'先选中记录，然后点击误差区间下限。',upper:'先选中记录，然后点击误差区间上限。'};$('hint').textContent=isPie(p)?(t==='pie-angle'?'先点击圆心，再沿顺时针点击每条分界线。':'可在表格人工录入原始数值，或使用角度测量。'):isBox(p)&&t==='point'?'点击只测量当前项，五数统计量自动推进；近邻和重合点均可连续标注。选择任意项可重测，outliers 可连续新增；编辑请切换「选择 / 拖动」。':hints[t]|| (t==='lock-x'?'先填写已知 X 数值，再点击原图对应 X 刻度；然后沿竖直线寻找 Y。':'点击当前类别在原图中的刻度或柱中心位置，之后只测数值。');if(isForest(p))$('hint').textContent={point:'按中心估计值 → 数值下限 → 数值上限取点。菱形取中心和区间顶点。',
     calibrate:'点击 X 轴两个已知刻度并填写原图数值。',
     'forest-reference':'点击原图参考线上的任意位置。'}[t]??hints.select;
   if(isHeatmap(p)){
@@ -6897,6 +6968,10 @@ function recalculate(axis){
   recalculateRows(p,axis);
 }
 function recalculateRows(p,axis){
+  if(isWaterfall(p)){
+    if(axis===valueAxis(p))recalibrateWaterfall(p);
+    return;
+  }
   for(const [i,row] of p.rows.entries()){
     const evidence=p.evidence?.[i];
     if(!evidence)continue;
@@ -6973,6 +7048,7 @@ if(tool==='calibrate'&&calTarget.includes(':')){
 }
 if(tool==='calibrate'){const a=calTarget[0],n=calTarget[1];calibrateChange(()=>{p.axes[a]['p'+n]=a==='x'?raw.x:raw.y;p.axes[a]['point'+n]=raw;if(p.layerPeer||isHistogram(p))updateHistogramCalibration(a);else if(isHeatmap(p))updateHeatmapCalibration(a);else if(isPercentStack(p))updatePercentStackCalibration(a);else if(a===smoothTimeAxis(p))updateSmoothTimeCalibration(a);else{p.axes[a].calibrated=!!(p.axes[a].point1&&p.axes[a].point2);if(p.axes[a].calibrated)recalculate(a);}},{form:true});toast(`已取 ${calTarget.toUpperCase()}，请填写真实刻度值`);return;}
 if(isHistogram(p)&&tool==='point'){if(e.button===0)measureHistogram(raw);return;}
+if(isWaterfall(p)&&tool==='point'){if(e.button===0)measureWaterfall(raw);return;}
 if(isPercentStack(p)&&tool==='point'){if(e.button===0)measurePercentStackEndpoint(raw);return;}
 if(isArea(p)&&areaTool()){measureArea(raw);return;}
 if(tool==='point'&&straightComplete()){toast('直线只需两个端点，可拖动端点修改');return;}
@@ -7012,7 +7088,7 @@ if(categoryScatter(p)){
 if(stackGrid(p))return clickStackCell(e);if((isStat(p)||isForest(p)||isMosaic(p)||isBubble(p))&&e.target.closest('button'))return;const row=e.target.closest('[data-row]');if(row){selected=+row.dataset.row;
 if(isViolin(p))$('deleteRow').disabled=false;
 if(isMosaic(p)){assist().category=p.rows[selected]._categoryKey;$('deleteRow').disabled=false;}
-if(isViolin(p)||isRadar(p)||isNominalArea(p)||isStack(p)||isBubble(p)){
+if(isWaterfall(p)||isViolin(p)||isRadar(p)||isNominalArea(p)||isStack(p)||isBubble(p)){
   const a=assist(),category=categoryIdentity(p.rows[selected]),series=identity(p.rows[selected]);
   if(isStack(p)&&(category!==a.category||series!==a.series)){
     delete a.percentStackEndpoint;
@@ -7055,7 +7131,7 @@ function editPercentStackCell(index,field,input){
     }
   });
 }
-$('tableBody').addEventListener('change',e=>{if(categoryScatter(p)&&e.target.dataset.key)return editScatterValue(e.target);if(isViolin(p))return editViolinCell(e.target);if(stackGrid(p))return editStackCell(e.target);const {i,key,object}=e.target.dataset;if(i===undefined)return;
+$('tableBody').addEventListener('change',e=>{if(isWaterfall(p))return editWaterfallCell(e.target);if(categoryScatter(p)&&e.target.dataset.key)return editScatterValue(e.target);if(isViolin(p))return editViolinCell(e.target);if(stackGrid(p))return editStackCell(e.target);const {i,key,object}=e.target.dataset;if(i===undefined)return;
 if(isMosaic(p)){
   if(key&&!change(()=>editMosaicValue(p.rows[i],key,e.target,'secondary')))table();
   return;
@@ -7336,7 +7412,7 @@ function straightComplete(){
   const key=assist().series;
   return curveMode(p.series.find(s=>s.key===key))==='straight'&&p.rows.filter(r=>identity(r)===key).length>=2;
 }
-$('addRow').onclick=()=>{if(isViolin(p))return change(()=>addViolinRow({},{}));if(stackGrid(p))return;if(categoryScatter(p)){
+$('addRow').onclick=()=>{if(isWaterfall(p))return;if(isViolin(p))return change(()=>addViolinRow({},{}));if(stackGrid(p))return;if(categoryScatter(p)){
   const a=assist();
   if(!a.category)return toast('请先填写并选择当前类别');
   if(scatterAbsent(p,a))return toast('当前目标已标空，请先取消标空');
@@ -7715,7 +7791,7 @@ $('queue').onkeydown=e=>{
 };
 function downloadBlob(name,blob){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function tableFiles(spec,stem){
-  return globalThis.VegaLiteTableExport.exportTables(forestGT(spec)?forestTableSpec(spec):spec).flatMap(t=>[
+  return globalThis.VegaLiteTableExport.exportTables(waterfallGT(spec)?waterfallTableSpec(spec):forestGT(spec)?forestTableSpec(spec):spec).flatMap(t=>[
     {name:stem+'/'+t.id+'.md',text:t.markdown},{name:stem+'/'+t.id+'.csv',text:t.csv}
   ]);
 }
@@ -7751,6 +7827,7 @@ async function enterFocus(){if(focusMode)return;focusZoom=zoom;focusMode=true;do
 function exitFocus(){if(!focusMode)return;focusMode=false;document.body.classList.remove('focus-mode');$('focusToggle').textContent='全屏标注 ⛶';if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});requestAnimationFrame(()=>setZoom(focusZoom));}
 $('focusReview').onclick=()=>{exitFocus();requestAnimationFrame(()=>document.querySelector('.review').scrollIntoView({behavior:'smooth'}));};$('focusToggle').onclick=()=>focusMode?exitFocus():enterFocus();document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&focusMode)exitFocus();});window.addEventListener('resize',()=>{if(focusMode)fit();});
 bindRecordSelection();bindViolinTools();bindRadarTools();bindSmoothTools();bindBubbleTools();bindForestTools();bindStackEntryTools();bindMosaicTools();if(typeof bindPrecisionVisualTools==='function')bindPrecisionVisualTools();if(typeof bindAiPreannotationTools==='function')bindAiPreannotationTools();
+bindWaterfallTools();
 window.addEventListener('error',e=>toast(e.message));syncForm();table();render();restoreDraft();
 // Read-only diagnostic snapshot for reproducible browser checks.
 window.chartStudio={snapshot:()=>clone({projects,currentProjectId,queue,focusMode,project:storedProject(p),selected,tool,selectedHandle,pendingStart,heatmapCapture,percentStackHeightCapture,projectionInfo,renderOk,lastSpec,imageSize:image?{width:image.width,height:image.height}:null}),get bundle(){return bundle();}};
