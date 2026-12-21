@@ -548,7 +548,7 @@ function importAiPreannotation(raw, { imageWidth, imageHeight, imageElement } = 
 
 function aiImportWaterfall(proj, raw, geom, warnings) {
   const axis = valueAxis(proj);
-  aiApplyAxisCalibration(proj, axis, raw.axes?.[axis], geom);
+  aiApplyAxes(proj, raw, geom, warnings);
   const data = Array.isArray(raw.data) ? raw.data : [];
   const rawCats = Array.isArray(raw.categories) && raw.categories.length
     ? raw.categories.map(c => (c === null || c === undefined ? '' : String(c).trim()))
