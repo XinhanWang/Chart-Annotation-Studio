@@ -7814,7 +7814,7 @@ function importAiPreannotation(raw, { imageWidth, imageHeight, imageElement } = 
         if (!target) return;
         let sampled = null;
         if (rs.color_px && imageElement && typeof sampleImageColorAt === 'function') {
-          const pt = toPoint(rs.color_px);
+          const pt = geom.toPoint(rs.color_px);
           if (pt) sampled = sampleImageColorAt(imageElement, pt.x, pt.y);
         }
         const fallbackHex = typeof normalizeHexColor === 'function' ? normalizeHexColor(rs.color) : null;
