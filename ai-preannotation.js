@@ -2,6 +2,7 @@
 // Reuses existing calibration, measurement, overlay, table, and validation primitives
 // without altering any existing manual annotation behavior.
 const AI_PREANNOTATION_PROMPT = __AI_PREANNOTATION_PROMPT__;
+const AI_PREANNOTATION_TRAINING_PROMPT = __AI_PREANNOTATION_TRAINING_PROMPT__;
 const AI_PREANNOTATION_SCRIPT_B64 = __AI_PREANNOTATION_SCRIPT_B64__;
 const AI_PREANNOTATION_VALIDATOR_B64 = __AI_PREANNOTATION_VALIDATOR_B64__;
 
@@ -462,6 +463,54 @@ function importAiPreannotation(raw, { imageWidth, imageHeight, imageElement } = 
   // Always enforce human verification before GT export
   proj.reviewed = false;
   proj.reviewedAt = null;
+  // Apply optional Training Mode (Precision) visual metadata if present.
+  if (typeof ensureVisual === 'function' && (raw.visual || raw.mode === 'training' || (Array.isArray(raw.series) && raw.series.some(s => s && (s.color || s.color_px || s.stroke_dash || s.shape || s.opacity !== undefined))))) {
+    const vis = ensureVisual(proj);
+    const rv = raw.visual && typeof raw.visual === 'object' ? raw.visual : {};
+    if (typeof normalizeHexColor === 'function' && normalizeHexColor(rv.background)) vis.background = normalizeHexColor(rv.background);
+    if (typeof rv.font_family === 'string' && ['sans-serif', 'serif', 'monospace'].includes(rv.font_family)) vis.fontFamily = rv.font_family;
+    if (typeof rv.grid === 'string' && ['none', 'x', 'y', 'both'].includes(rv.grid)) vis.grid = rv.grid;
+    if (typeof rv.grid_style === 'string' && ['solid', 'dashed', 'dotted'].includes(rv.grid_style)) vis.gridStyle = rv.grid_style;
+    if (typeof rv.legend_orient === 'string') vis.legendOrient = rv.legend_orient;
+    if (typeof rv.legend_title === 'string') vis.legendTitle = rv.legend_title;
+    if (Array.isArray(rv.x_domain) && rv.x_domain.length === 2) vis.xDomain = formatDomainText(rv.x_domain);
+    if (Array.isArray(rv.y_domain) && rv.y_domain.length === 2) vis.yDomain = formatDomainText(rv.y_domain);
+    if (rv.x_label_angle !== undefined && rv.x_label_angle !== null && finite(Number(rv.x_label_angle))) vis.xLabelAngle = String(Number(rv.x_label_angle));
+    if (rv.y_label_angle !== undefined && rv.y_label_angle !== null && finite(Number(rv.y_label_angle))) vis.yLabelAngle = String(Number(rv.y_label_angle));
+    if (typeof rv.data_labels === 'boolean') vis.dataLabels = rv.data_labels;
+    if (Array.isArray(rv.reference_lines)) {
+      vis.referenceLines = rv.reference_lines
+        .filter(rl => rl && (rl.axis === 'x' || rl.axis === 'y') && finite(Number(rl.value)))
+        .map(rl => ({
+          axis: rl.axis,
+          value: Number(rl.value),
+          style: ['solid', 'dashed', 'dotted'].includes(rl.style) ? rl.style : 'dashed',
+          color: (typeof normalizeHexColor === 'function' && normalizeHexColor(rl.color)) || '#888888',
+        }));
+    }
+    if (Array.isArray(raw.series) && Array.isArray(proj.series)) {
+      raw.series.forEach((rs, idx) => {
+        if (!rs || typeof rs !== 'object') return;
+        const target = proj.series[idx] || proj.series.find(ps => ps.name === rs.name);
+        if (!target) return;
+        let sampled = null;
+        if (rs.color_px && imageElement && typeof sampleImageColorAt === 'function') {
+          const pt = toPoint(rs.color_px);
+          if (pt) sampled = sampleImageColorAt(imageElement, pt.x, pt.y);
+        }
+        const fallbackHex = typeof normalizeHexColor === 'function' ? normalizeHexColor(rs.color) : null;
+        if (sampled) target.color = sampled;
+        else if (fallbackHex) target.color = fallbackHex;
+        if (typeof rs.stroke_dash === 'string' && ['solid', 'dashed', 'dotted', 'dashdot'].includes(rs.stroke_dash)) target.strokeDash = rs.stroke_dash;
+        if (typeof rs.shape === 'string' && ['none', 'circle', 'square', 'triangle-up', 'triangle-down', 'diamond', 'cross'].includes(rs.shape)) target.shape = rs.shape;
+        if (rs.opacity !== undefined && rs.opacity !== null && finite(Number(rs.opacity))) {
+          const op = Number(rs.opacity);
+          if (op > 0 && op <= 1) target.opacity = Math.round(op * 10) / 10;
+        }
+      });
+    }
+  }
+
   proj.aiPreannotation = {
     ...metaBase,
     supported: true,
@@ -1751,11 +1800,22 @@ function bindAiPreannotationTools() {
   if (!btn || !dialog) return;
 
   const promptPreview = $('aiPromptPreview');
-  if (promptPreview) promptPreview.value = AI_PREANNOTATION_PROMPT;
+  const promptModeSelect = $('aiPromptModeSelect');
+  const currentPromptText = () => (promptModeSelect && promptModeSelect.value === 'training') ? AI_PREANNOTATION_TRAINING_PROMPT : AI_PREANNOTATION_PROMPT;
+  if (promptPreview) promptPreview.value = currentPromptText();
+  if (promptModeSelect) {
+    promptModeSelect.onchange = () => {
+      if (promptPreview) promptPreview.value = currentPromptText();
+    };
+  }
 
   btn.onclick = () => {
     const status = $('aiImportReport');
     if (status) status.hidden = true;
+    if (promptModeSelect && typeof trainingMode !== 'undefined') {
+      promptModeSelect.value = trainingMode ? 'training' : 'compact';
+      if (promptPreview) promptPreview.value = currentPromptText();
+    }
     dialog.showModal();
   };
 
@@ -1822,7 +1882,7 @@ function bindAiPreannotationTools() {
 
   $('aiCopyPromptBtn').onclick = async () => {
     try {
-      await navigator.clipboard.writeText(AI_PREANNOTATION_PROMPT);
+      await navigator.clipboard.writeText(currentPromptText());
       toast('大模型预标注提示词已复制到剪贴板');
     } catch {
       toast('无法访问剪贴板，请点击“下载提示词”');
@@ -1830,8 +1890,10 @@ function bindAiPreannotationTools() {
   };
 
   $('aiDownloadPromptBtn').onclick = () => {
-    downloadBlob('chart-studio-ai-prompt.md', new Blob([AI_PREANNOTATION_PROMPT], { type: 'text/markdown;charset=utf-8' }));
-    toast('已下载大模型预标注提示词（chart-studio-ai-prompt.md）');
+    const isTrain = promptModeSelect && promptModeSelect.value === 'training';
+    const fname = isTrain ? 'chart-studio-ai-training-prompt.md' : 'chart-studio-ai-prompt.md';
+    downloadBlob(fname, new Blob([currentPromptText()], { type: 'text/markdown;charset=utf-8' }));
+    toast(`已下载大模型预标注提示词（${fname}）`);
   };
 
   if ($('aiDownloadToolBtn')) {

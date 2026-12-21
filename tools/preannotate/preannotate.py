@@ -40,6 +40,7 @@ from PIL import Image, ImageDraw
 
 # Populated automatically (UTF-8 base64) when downloaded from the Chart-Annotation-Studio web UI.
 EMBEDDED_PROMPT_B64 = "__EMBEDDED_PROMPT_B64__"
+EMBEDDED_TRAINING_PROMPT_B64 = "__EMBEDDED_TRAINING_PROMPT_B64__"
 
 VALID_KINDS = {
     "barv_1", "barv_n", "barh_1", "barh_n",
@@ -104,7 +105,7 @@ def atomic_write_text(path: Path, content: str) -> None:
     os.replace(tmp, path)
 
 
-def resolve_prompt(explicit_path: Optional[str]) -> str:
+def resolve_prompt(explicit_path: Optional[str], training_mode: bool = False) -> str:
     candidates: List[Path] = []
     if explicit_path:
         candidates.append(Path(explicit_path))
@@ -115,14 +116,90 @@ def resolve_prompt(explicit_path: Optional[str]) -> str:
         Path.cwd() / "chart-studio-ai-prompt.md",
         here / "chart-studio-ai-prompt.md",
     ])
+    base_prompt = None
     for p in candidates:
         if p.is_file():
-            return p.read_text(encoding="utf-8")
+            base_prompt = p.read_text(encoding="utf-8")
+            break
+    if training_mode:
+        train_candidates = [
+            here.parent.parent / "prompts" / "chart-preannotation-training-prompt.md",
+            Path.cwd() / "prompts" / "chart-preannotation-training-prompt.md",
+        ]
+        if base_prompt is not None:
+            for tp in train_candidates:
+                if tp.is_file():
+                    return base_prompt + "\n\n---\n\n" + tp.read_text(encoding="utf-8")
+        if EMBEDDED_TRAINING_PROMPT_B64 and "__EMBEDDED_TRAINING_PROMPT_B64__" not in EMBEDDED_TRAINING_PROMPT_B64:
+            return base64.b64decode(EMBEDDED_TRAINING_PROMPT_B64).decode("utf-8")
+    if base_prompt is not None:
+        return base_prompt
     if EMBEDDED_PROMPT_B64 and "__EMBEDDED_PROMPT_B64__" not in EMBEDDED_PROMPT_B64:
         return base64.b64decode(EMBEDDED_PROMPT_B64).decode("utf-8")
     raise FileNotFoundError(
         "Could not locate chart-preannotation-prompt.md. Pass --prompt <path> or download from Chart-Annotation-Studio."
     )
+
+
+def sample_image_color_at(im: Image.Image, x: float, y: float) -> Optional[str]:
+    w, h = im.size
+    if w <= 0 or h <= 0:
+        return None
+    cx = max(0, min(w - 1, int(round(x))))
+    cy = max(0, min(h - 1, int(round(y))))
+    rgb_im = im.convert("RGB")
+    pixels = []
+    non_white = []
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            px_x = max(0, min(w - 1, cx + dx))
+            px_y = max(0, min(h - 1, cy + dy))
+            r, g, b = rgb_im.getpixel((px_x, px_y))
+            pixels.append((r, g, b))
+            if not (r > 245 and g > 245 and b > 245):
+                non_white.append((r, g, b))
+    pool = non_white if non_white else pixels
+    if not pool:
+        return None
+    rs = sorted(p[0] for p in pool)
+    gs = sorted(p[1] for p in pool)
+    bs = sorted(p[2] for p in pool)
+    mid = len(pool) // 2
+    return f"#{rs[mid]:02x}{gs[mid]:02x}{bs[mid]:02x}"
+
+
+def enrich_training_colors(img_path: Path, obj: Dict[str, Any]) -> None:
+    if not isinstance(obj, dict) or obj.get("supported") is False:
+        return
+    series = obj.get("series")
+    if not isinstance(series, list) or not series:
+        return
+    if not any(isinstance(s, dict) and s.get("color_px") for s in series):
+        return
+    try:
+        with Image.open(img_path) as im:
+            w, h = im.size
+            space = obj.get("coord_space") or obj.get("coordSpace") or "norm1000"
+            for s in series:
+                if not isinstance(s, dict):
+                    continue
+                cpx = s.get("color_px")
+                if not (isinstance(cpx, list) and len(cpx) >= 2):
+                    continue
+                try:
+                    x, y = float(cpx[0]), float(cpx[1])
+                except (TypeError, ValueError):
+                    continue
+                if space == "norm1000":
+                    x, y = x * w / 1000.0, y * h / 1000.0
+                elif space == "norm1":
+                    x, y = x * w, y * h
+                sampled = sample_image_color_at(im, x, y)
+                if sampled:
+                    s["color"] = sampled
+                    s["color_sampled"] = True
+    except Exception:
+        pass
 
 
 def resolve_validator(explicit_validator: Optional[str], explicit_studio_html: Optional[str]) -> Tuple[Optional[Path], Optional[Path]]:
@@ -1104,6 +1181,8 @@ def process_single_image(
             # Keep L0 as final safe output
 
     if final_obj:
+        if getattr(args, "training_mode", False):
+            enrich_training_colors(img_path, final_obj)
         atomic_write_text(final_json, json.dumps(final_obj, ensure_ascii=False, indent=2))
 
     # Clean temporary overlay if --no-save-overlays was requested
@@ -1254,6 +1333,7 @@ def main() -> None:
     parser.add_argument("--output-dir", required=True, help="Output directory for JSONs, overlays, and batch_preannotations.json")
     parser.add_argument("--files", nargs="*", help="Optional subset of filenames inside --input-dir")
     parser.add_argument("--mode", choices=["l0", "l1"], default="l1", help="l0=one-shot+validate, l1=+1-round visual self-check (default: l1)")
+    parser.add_argument("--training-mode", action="store_true", help="Enable Training Mode (Precision) to extract visual styling (colors, grid, legend, domains, reference lines)")
     parser.add_argument("--model", default=os.environ.get("CHART_STUDIO_MODEL", "gpt-6.2-sol-azure"), help="Model ID")
     parser.add_argument("--api-base", default=os.environ.get("OPENDATALAB_API_BASE") or os.environ.get("OPENAI_BASE_URL", "https://free-router.opendatalab.com/v1"), help="OpenAI-compatible API base URL")
     parser.add_argument("--api-key", default=os.environ.get("OPENDATALAB_API_KEY") or os.environ.get("OPENAI_API_KEY", ""), help="API key (prefer env var OPENDATALAB_API_KEY or OPENAI_API_KEY)")
@@ -1277,7 +1357,7 @@ def main() -> None:
     if args.save_overlays or args.mode == "l1":
         (out_dir / "overlays").mkdir(parents=True, exist_ok=True)
 
-    system_prompt = resolve_prompt(args.prompt)
+    system_prompt = resolve_prompt(args.prompt, training_mode=args.training_mode)
     validator_path, studio_html = resolve_validator(args.validator, args.studio_html)
     log(
         f"Chart-Annotation-Studio Pre-Annotator | mode={args.mode} model={args.model} "
