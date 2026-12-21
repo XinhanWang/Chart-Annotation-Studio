@@ -263,7 +263,11 @@ function aiBuildSeriesAndCategories(proj, raw) {
   if (needsCategories) {
     let catNames = [];
     if (Array.isArray(raw.categories) && raw.categories.length) {
-      catNames = raw.categories.map(c => hasBarPositions(proj) ? barCategoryLabel(c) : String(c ?? ''));
+      const allStringNull = raw.categories.filter(c => c === 'null').length > 1;
+      catNames = raw.categories.map(c => {
+        const v = allStringNull && c === 'null' ? null : c;
+        return hasBarPositions(proj) ? barCategoryLabel(v) : String(v ?? '');
+      });
     } else {
       const seen = [];
       for (const d of dataArr) {
@@ -1367,8 +1371,20 @@ function aiImportBubble(proj, raw, geom, warnings, imageElement) {
     if (color.percent) (proj.percentLabels ??= {}).color = true;
     const cal = b.color.calibration;
     cal.bounds = bounds(color.bounds);
+    const clampToColorBounds = pt => {
+      if (!pt || cal.bounds.length !== 2) return pt;
+      const xs = [Math.min(cal.bounds[0].x, cal.bounds[1].x), Math.max(cal.bounds[0].x, cal.bounds[1].x)];
+      const ys = [Math.min(cal.bounds[0].y, cal.bounds[1].y), Math.max(cal.bounds[0].y, cal.bounds[1].y)];
+      if (xs[1] - xs[0] < 1 || ys[1] - ys[0] < 1) return pt;
+      const eps = 1e-3, tol = 2;
+      if (pt.x < xs[0] - tol || pt.x > xs[1] + tol || pt.y < ys[0] - tol || pt.y > ys[1] + tol) return pt;
+      return {
+        x: Math.min(xs[1] - eps, Math.max(xs[0] + eps, pt.x)),
+        y: Math.min(ys[1] - eps, Math.max(ys[0] + eps, pt.y))
+      };
+    };
     if (Array.isArray(color.anchors)) cal.anchors = color.anchors.map(anchor => {
-      const point = geom.toPoint(anchor?.px), parsed = aiParseNumber(anchor?.value);
+      const point = clampToColorBounds(geom.toPoint(anchor?.px)), parsed = aiParseNumber(anchor?.value);
       if (parsed.isPercent) (proj.percentLabels ??= {}).color = true;
       return { ...(point ? { point } : {}), ...(parsed.hasValue ? { value: parsed.value } : {}) };
     });
