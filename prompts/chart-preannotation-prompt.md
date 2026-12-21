@@ -34,7 +34,7 @@ Chart-Annotation-Studio **仅支持单面板（single-panel）二维科学图表
 - **柱线复合图**：`barline_n`（共用类别轴，系列通过 `role: "bar" | "line"` 区分，可开启 `dual_y: true`）
 - **折线图**：`line_1`、`line_n`、`line_smooth_1`（单系列平滑曲线）、`line_smooth_n`（多系列平滑曲线）；多系列折线/平滑曲线支持 `dual_y: true`。**注意：凡 X 轴或 Y 轴为时间/日期轴（`temporal`，如 `2023-01`、`2022/06`），必须使用 `line_smooth_1` 或 `line_smooth_n`，不要使用 `line_1`/`line_n`。**
 - **散点与曲线复合图**：`scatter_line`，散点与曲线独立取点，共享数值轴。
-- **散点图**：`scatter_1`、`scatter_n`（支持 `dual_y: true`）
+- **散点图**：`scatter_1`、`scatter_n`（支持 `dual_y: true`）。**若其中一轴为离散类别轴**（如分组蜂群/抖动散点图），必须将对应轴类型设为 `"x_type": "nominal"`（或 `"y_type": "nominal"`），只校准另一条数值轴，并在 `data` 中直接写入类别名称字符串（如 `"x": "NC"`），**严禁**将 `x_type` 设为 `"quantitative"` 后用 `1, 2, 3` 数字编码代替类别！
 - **气泡图**：`bubble_qq`（双数值轴）、`bubble_nq`（一离散一数值，支持横纵互换）、`bubble_nn`（双离散轴）、`bubble_n`（仅一条离散轴，支持横纵摆放）
 - **面积图**：`area_1`、`area_n`、`area_stack`
 - **直方图与曲线复合图**：`histogram_line`，共用连续数值 X、Y 轴，分箱与曲线采样点独立。

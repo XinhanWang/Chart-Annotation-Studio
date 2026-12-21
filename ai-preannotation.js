@@ -94,6 +94,9 @@ function normalizeAiBatchPayload(parsed) {
   if (Array.isArray(parsed)) return parsed;
   if (parsed && typeof parsed === 'object') {
     if (Array.isArray(parsed.items)) return parsed.items;
+    if (parsed.items && typeof parsed.items === 'object') {
+      return Object.entries(parsed.items).map(([k, v]) => (v && typeof v === 'object' ? { image: v.image || k, ...v } : v));
+    }
     if (Array.isArray(parsed.results)) return parsed.results;
     return [parsed];
   }

@@ -59,6 +59,52 @@ function normalizeHexColor(c) {
   return null;
 }
 
+// Convert inline $...$ LaTeX strings into readable Unicode for Vega SVG preview only
+// (exported GT JSON keeps the exact original LaTeX strings untouched).
+const LATEX_GREEK_MAP = {
+  alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', varepsilon: 'ε',
+  zeta: 'ζ', eta: 'η', theta: 'θ', vartheta: 'ϑ', iota: 'ι', kappa: 'κ',
+  lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', rho: 'ρ', sigma: 'σ',
+  tau: 'τ', upsilon: 'υ', phi: 'φ', varphi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω',
+  Gamma: 'Γ', Delta: 'Δ', Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π',
+  Sigma: 'Σ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω',
+  times: '×', cdot: '·', pm: '±', mp: '∓', le: '≤', leq: '≤', ge: '≥', geq: '≥',
+  neq: '≠', approx: '≈', sim: '~', infty: '∞', circ: '°', degree: '°',
+  to: '→', rightarrow: '→', leftarrow: '←', percent: '%',
+};
+const SUP_MAP = { '0':'⁰','1':'¹','2':'²','3':'³','4':'⁴','5':'⁵','6':'⁶','7':'⁷','8':'⁸','9':'⁹','+':'⁺','-':'⁻','=':'⁼','(':'⁽',')':'⁾','n':'ⁿ','i':'ⁱ' };
+const SUB_MAP = { '0':'₀','1':'₁','2':'₂','3':'₃','4':'₄','5':'₅','6':'₆','7':'₇','8':'₈','9':'₉','+':'₊','-':'₋','=':'₌','(':'₍',')':'₎' };
+
+function latexToPreviewText(str) {
+  if (typeof str !== 'string' || !str.includes('$')) return str;
+  return str.replace(/\$([^$]+)\$/g, (_, expr) => {
+    let s = expr;
+    s = s.replace(/\\(?:text|mathrm|mathbf|mathit|operatorname)\{([^}]*)\}/g, '$1');
+    s = s.replace(/\\frac\{([^}]*)\}\{([^}]*)\}/g, '($1)/($2)');
+    s = s.replace(/\\sqrt\{([^}]*)\}/g, '√($1)');
+    s = s.replace(/\\([a-zA-Z]+)/g, (m, cmd) => LATEX_GREEK_MAP[cmd] ?? cmd);
+    s = s.replace(/\^\{([^}]*)\}/g, (__, g) => [...g].map(c => SUP_MAP[c] ?? c).join(''));
+    s = s.replace(/\^([0-9a-zA-Z+\-])/g, (__, c) => SUP_MAP[c] ?? ('^' + c));
+    s = s.replace(/_\{([^}]*)\}/g, (__, g) => [...g].map(c => SUB_MAP[c] ?? c).join(''));
+    s = s.replace(/_([0-9a-zA-Z+\-])/g, (__, c) => SUB_MAP[c] ?? ('_' + c));
+    return s.replace(/[{}]/g, '').replace(/\s+/g, ' ').trim();
+  });
+}
+
+function sanitizeSpecLatexForPreview(obj) {
+  if (typeof obj === 'string') return latexToPreviewText(obj);
+  if (Array.isArray(obj)) return obj.map(sanitizeSpecLatexForPreview);
+  if (obj && typeof obj === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(obj)) {
+      if (k === 'expr' || k === 'format') out[k] = v;
+      else out[k] = sanitizeSpecLatexForPreview(v);
+    }
+    return out;
+  }
+  return obj;
+}
+
 function parseDomainText(str) {
   if (Array.isArray(str) && str.length === 2) {
     const a = Number(str[0]), b = Number(str[1]);
