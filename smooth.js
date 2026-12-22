@@ -9,7 +9,7 @@ const smoothTargetSkipped=(p,target)=>!!p.smoothSkipped?.[smoothTargetKey(target
 function smoothFixedDone(p,target){
   const axis=otherAxis(lineCategoryAxis(p));
   return smoothTargetSkipped(p,target)||p.rows.some(row=>row._categoryKey===target.category&&
-    identity(row)===target.series&&finite(row[axis])&&(!seriesBand(p,target.series)||finite(row.lower)&&finite(row.upper)));
+    identity(row)===target.series&&finite(row[axis])&&(!seriesLineError(p,target.series)||linePointDone(p,row)));
 }
 const DAY_MS=86400000;
 const TIME_UNITS=[365*DAY_MS,30*DAY_MS,DAY_MS,60000,1000,1];
@@ -222,7 +222,7 @@ function makeSmoothSpec(p,observation){
   const ordered=seriesAxisOrder(p,samples),right=hasSeriesAxes(p)?new Set():null;
   const outputRanks=right?new Map(unique(ordered.map(identity)).map((key,i)=>[key,i])):seriesRank;
   const positioned=axis&&(needsSmoothPositionIDs(axis,categories,positions,ordered)||
-    hasBands(p)&&categories.some(category=>category.name===UNNAMED_CATEGORY));
+    hasLineErrors(p)&&categories.some(category=>category.name===UNNAMED_CATEGORY));
   const rows=ordered.map(row=>{
     const out={x:row.x,y:row.y};
     if(time)out[temporal]=time.get(row).label;
@@ -587,6 +587,7 @@ function smoothInsertionIndex(project,row){
 }
 
 function appendSmoothSample(row,evidence,insert=false){
+  if(hasLineBars(p)&&(insert||freeSmoothRow(p,row)||evidence.role==='curve_sample'))row._barSide='none';
   const index=insert?smoothInsertionIndex(p,row):p.rows.length;
   p.evidence??=[];
   while(p.evidence.length<p.rows.length)p.evidence.push(null);
@@ -637,7 +638,7 @@ function recordDiscreteSmoothPoint(raw,target,axis){
       (p.evidence??=[])[index]=evidence;
       selected=index;selectedHandle='pixel';
     }
-    if(!seriesBand(p,target.series))nextTarget();
+    if(!seriesLineError(p,target.series)||linePointDone(p,p.rows[selected]))nextTarget();
   });
 }
 function addManualSmoothRow(){
@@ -689,7 +690,7 @@ function editSmoothTarget(index,object,key){
     applySmoothSamplePositions(projectSmoothSamplePositions(p,p.rows.map(entry=>entry===row?draft:entry)));
     const beforeAxis=measurementAxis(p,identity(row));
     Object.assign(row,draft);
-    if(object==='series'&&hasBands(p))syncBandRow(index);
+    if(object==='series'&&hasLineErrors(p))syncBandRow(index);
     if(object==='series'&&hasSeriesAxes(p)&&beforeAxis!==measurementAxis(p,identity(row)))
       remeasureSeriesY(index,measurementAxis(p,identity(row)));
     if(object==='category'&&p.evidence?.[index]?.pixel)delete p.evidence[index].pixel;

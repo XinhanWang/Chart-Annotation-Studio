@@ -60,6 +60,10 @@
 .ai-dialog-actions{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 .ai-report{background:#f5f8fa;border:1px solid var(--line);border-radius:6px;padding:10px;max-height:160px;overflow:auto;font:11px/1.6 Consolas,monospace;white-space:pre-wrap}
 #aiPromptPreview{font:11px/1.5 Consolas,monospace;background:#f8fafc;min-height:180px}
+#bandControls{gap:6px}
+#bandControls button{font-size:11px;padding:5px 7px}
+#bandControls #errorFlowLabel{flex:0 0 122px}
+#bandTarget{font-size:12px}
 </style><!-- Third-party licenses
 vega
 Copyright (c) 2015-2023, University of Washington Interactive Data Lab
@@ -182,9 +186,13 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 <button type="button" id="confirmPieFractions" hidden>确认导入值是 0–1 比例</button>
 <label>指标名称及单位（可选）<input id="valueTitle" placeholder="如 营业收入（万元）"></label><label class="check"><input type="checkbox" id="donut"> 环形图预览</label><p class="muted">按原图录入，不归一化。环形外观仅保存在工程中，GT 使用科学数据与 arc 映射。</p></div><label id="valueFormatLabel" hidden>数值轴格式（可选）<input id="valueFormat" placeholder="如 .0%（仅原图数值确为比例时）"></label><section id="dualAxisFields" hidden><label class="check"><input type="checkbox" id="dualYAxis"> <span id="dualAxisCaption"></span></label><label id="rightYTitleLabel">右 Y 轴标题 / 单位<input id="rightYTitle"></label></section><section id="compositeFields" hidden><label class="check"><input type="checkbox" id="compositeErrors"> 柱系列包含误差棒</label><p class="muted">每个系列选择柱或线；类别位置共用。双轴时分别标定左右 Y 轴，切换当前系列后取点。原有拖动、微调、撤销和核对流程均适用。</p></section><label id="scatterOrientationLabel" hidden>轴方向<select id="scatterOrientation"><option value="x">X 轴类别 · Y 轴数值</option><option value="y">Y 轴类别 · X 轴数值</option></select></label><label id="xTypeLabel">X 轴类型<select id="xType"><option value="quantitative">连续数值</option><option value="ordinal">离散类别</option></select></label><label id="yTypeLabel" hidden>Y 轴类型<select id="yType"></select></label><p id="lineModeNote" class="muted" hidden>折线图支持双连续轴或一个类别轴。各模式分别保存记录、校准和像素位置，切回可继续。</p><p id="areaModeNote" class="muted" hidden>两种 X 轴模式各自保留标注记录，切回即可继续。</p><label class="check"><input type="checkbox" id="legend"> 原图中存在可读图例</label>
 <section id="bandSettings" hidden>
-<h3>误差带</h3>
+<h3>误差类型</h3>
 <div id="bandSeries"></div>
-<p class="muted">依次点击中心、上界、下界。上下界沿用中心的 X，填写实际边界值而非误差距离。</p>
+<p class="muted">中心取点后锁定 X。上下界填写实际数值。同一张图只能使用一种误差类型。</p>
+<div id="lineBarBulk" hidden>
+<label>批量设置所有误差棒系列<select id="bulkBarSide"></select></label>
+<button type="button" id="applyBarSide">应用到已有记录</button>
+</div>
 </section>
 <section id="forestSetup" hidden>
 <label class="check"><input id="forestExtraEnabled" type="checkbox"> 附加数据列</label>
@@ -246,7 +254,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 <div id="hint" class="hint">上传图像或加载示例。也可以直接在数据表中输入数值。</div><div class="image-stage"><div class="canvas-wrap" id="canvasWrap"><canvas id="canvas" aria-label="原图像素标注画布" tabindex="0"></canvas><div class="empty" id="empty"><span>⌖</span><h2>让每个数据点都有依据</h2><p>上传原图，校准坐标轴，然后点击数据点。<br>原生像素标记会立即叠加回原图。</p><button id="demo" class="primary">加载可操作示例</button></div></div><aside class="lens-dock"><span class="lens-title">精度辅助 · 5×</span><div id="magnifier" hidden><canvas id="lens" width="140" height="140"></canvas><span>原图局部放大 · 5×</span></div><p class="muted">移动鼠标查看局部<br>不覆盖原图</p></aside></div><div id="cursorInfo" class="cursor-info">原始像素坐标</div>
 <div class="measure-bar"><label title="画布中用 ↑ / ↓ 切换系列">当前系列<select id="activeSeries"></select></label><label hidden>当前曲线类型<select id="curveType"><option value="monotone">平滑曲线</option><option value="straight">直线</option><option value="linear">普通折线</option></select></label><label id="activeCategoryLabel">当前类别<select id="activeCategory"></select></label><label id="histogramFieldLabel" title="画布中用 Tab / Shift+Tab 切换测量项" hidden>直方图测量项<select id="histogramField"></select></label><label id="boxFieldLabel" title="画布中用 Tab / Shift+Tab 切换测量项" hidden>当前测量项<select id="boxField"><option value="lower">lower</option><option value="q1">q1</option><option value="median">median</option><option value="q3">q3</option><option value="upper">upper</option><option value="outliers">outliers（连续取点）</option></select></label><label id="outlierTargetLabel" hidden>异常值目标<select id="outlierTarget"></select></label><label id="roleLabel">点的来源<select id="role"><option value="observation">实验点 / 可见数据点</option><option value="curve_sample">曲线采样点</option><option value="transcribed">直接录入 / 外部测量</option></select></label><label class="check"><input type="checkbox" id="overlay" title="按住 H 临时隐藏标注" checked> 显示叠加</label><label class="check" title="关闭后保留测量点、十字准星和辅助线"><input type="checkbox" id="annotationLabels" checked> 显示标注文字</label><label class="check"><input type="checkbox" id="connect" checked> 连接轨迹</label></div>
 <div id="bandControls" class="measure-bar" hidden>
+<label id="errorFlowLabel" hidden>测量方式<select id="errorFlow">
+<option value="point">逐点连续测量</option><option value="centers">先标中心线</option><option value="fill">补充误差棒</option>
+</select></label>
 <strong id="bandTarget"></strong>
+<button type="button" id="skipLineBar" aria-keyshortcuts="ArrowRight" title="→ 或小键盘 6 跳过，← 或小键盘 4 返回" hidden>本点无误差棒</button>
 <button data-tool="band-y">重取中心值</button>
 <button data-tool="band-upper">重取上界</button>
 <button data-tool="band-lower">重取下界</button>
@@ -383,7 +395,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 <span class="muted">已有散点时需先移走或删除相关记录才能标空。</span>
 </div>
 <div id="targetGrid" class="target-grid" aria-label="类别和系列进度"></div>
-<div class="precision-controls"><div id="numericLock"><label class="check"><input type="checkbox" id="lockX"> 固定 X，只寻找 Y</label><input id="fixedX" type="number" step="any" aria-label="固定X数值" placeholder="已知 X 数值"><button id="pickX">在原图定位 X 刻度</button></div><div id="categoryLock"><label class="check"><input type="checkbox" id="lockCategory"> 固定类别位置，只测数值</label><button id="pickCategory">定位当前类别刻度</button><span id="anchorStatus" class="muted"></span></div><label>拖动方向<select id="dragAxis"><option value="free">自由移动</option><option value="y">只修改 Y（固定 X）</option><option value="x">只修改 X（固定 Y）</option></select></label><button id="unlockPoint">解除选中点的 X 约束</button></div>
+<div class="precision-controls"><div id="numericLock"><label class="check"><input type="checkbox" id="lockX"> 固定 X，只寻找 Y</label><input id="fixedX" type="number" step="any" aria-label="固定X数值" placeholder="已知 X 数值"><button id="pickX">在原图定位 X 刻度</button></div><div id="categoryLock"><label class="check"><input type="checkbox" id="lockCategory"> 固定类别位置，只测数值</label><button id="pickCategory">定位当前类别刻度</button><button type="button" id="pickCategories" title="从当前类别依次定位到最后一个类别，Esc 提前结束">连续定位刻度</button><span id="anchorStatus" class="muted"></span></div><label>拖动方向<select id="dragAxis"><option value="free">自由移动</option><option value="y">只修改 Y（固定 X）</option><option value="x">只修改 X（固定 Y）</option></select></label><button id="unlockPoint">解除选中点的 X 约束</button></div>
 <p class="muted precision-tip">柱图、折线和散点在取点模式下也可直接拖动已有标记。箱线图请切换「选择 / 拖动」编辑。Ctrl＋方向键微调 1 原图像素；Shift＋方向键 10 像素，Alt＋方向键 0.1 像素。按住 Shift 拖动可临时限制为水平或竖直。固定 X 后，可在数值框输入标签值，并点击该刻度位置建立竖直参考线。</p></section>
 <section id="bubbleControls" hidden>
 <div class="assist-controls">
@@ -654,6 +666,7 @@ python chart-studio-preannotate.py --input-dir ./charts --output-dir ./out --mod
 <dt>Ctrl/⌘ + Shift + Z</dt><dd>重做当前区域的操作</dd>
 <dt>Esc</dt><dd>取消未完成的测量</dd>
 <dt>Delete</dt><dd>删除选中数据点</dd>
+<dt>误差棒取点</dt><dd>→ 或小键盘 6 标记本点无误差棒，← 或小键盘 4 返回上一标注位置</dd>
 <dt>← / →</dt><dd>切换数据记录，小提琴图连续取轮廓时切换类别</dd>
 <dt>↑ / ↓</dt><dd>切换系列</dd>
 <dt>Tab / Shift + Tab</dt><dd>切换测量项</dd>
