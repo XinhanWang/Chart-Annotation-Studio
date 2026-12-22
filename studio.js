@@ -76,9 +76,13 @@ const isStat = p => isPie(p)||isBox(p);
 const isArea = p => p.kind.startsWith('area_');
 const isLine = p => p.kind.startsWith('line_');
 const isSmoothLine = p => p.kind.startsWith('line_smooth_');
-const canBand=p=>isLine(p)&&!p.layerPeer&&!hasSeriesAxes(p)&&(p.yType??'quantitative')==='quantitative';
-const hasBands=p=>canBand(p)&&p.series?.some(series=>series.errorBand);
-const seriesBand=(p,key)=>canBand(p)&&p.series.some(series=>series.key===key&&series.errorBand);
+const canLineError=p=>isLine(p)&&!p.layerPeer&&!hasSeriesAxes(p)&&(p.yType??'quantitative')==='quantitative';
+const hasLineErrors=p=>canLineError(p)&&p.series?.some(series=>series.errorBand||series.errorBar);
+const seriesLineError=(p,key)=>canLineError(p)&&p.series.some(series=>series.key===key&&(series.errorBand||series.errorBar));
+const hasLineBars=p=>canLineError(p)&&p.series?.some(series=>series.errorBar);
+const lineBarGT=spec=>spec?.layer?.length===2&&markType(spec.layer[0]?.mark)==='line'&&
+  markType(spec.layer[1]?.mark)==='errorbar'&&spec.layer[0].encoding?.y?.field==='y'&&
+  spec.layer[1].encoding?.y?.field==='lower'&&spec.layer[1].encoding?.y2?.field==='upper';
 const bandGT=spec=>spec?.layer?.length===2&&markType(spec.layer[0]?.mark)==='area'&&
   markType(spec.layer[1]?.mark)==='line'&&spec.layer[0].encoding?.y?.field==='upper'&&
   spec.layer[0].encoding?.y2?.field==='lower'&&spec.layer[1].encoding?.y?.field==='y';
@@ -171,10 +175,11 @@ function ensureIdentities(p){
     for(const k of ['category_id','x_id','y_id','series_id','category_instance','x_instance','y_instance','series_instance'])delete r[k];
   }
   if(isBubble(p))resolveBubbleCategories(p);
-  if(hasBarPositions(p)||hasBands(p)&&lineCategoryAxis(p)==='x'){
+  if(hasBarPositions(p)||hasLineErrors(p)&&lineCategoryAxis(p)==='x'){
     for(const category of p.categoryObjects)category.name=barCategoryLabel(category.name);
     for(const row of p.rows)if(isBar(p)||!freeSmoothRow(p,row))row[field]=barCategoryLabel(row[field]);
   }
+  if(hasLineBars(p))syncLineBounds(p);
   p.categories=p.categoryObjects.map(c=>c.name);
   if(isMultiRingPie(p)){
     p.pieRingDrafts??={};
@@ -224,7 +229,7 @@ function newObject(p,kind,name){
 function addObject(p,kind,name){ensureIdentities(p);const obj=newObject(p,kind,name);(kind==='series'?p.series:p.categoryObjects).push(obj);p.categories=p.categoryObjects.map(c=>c.name);return obj;}
 function removeObject(p,kind,key){ensureIdentities(p);const list=kind==='series'?p.series:p.categoryObjects;if(kind==='series'&&list.length===1)throw Error('至少保留一个系列');const ref=kind==='series'?'_seriesKey':'_categoryKey';if(isRadarStack(p)&&kind==='series')for(const row of p.rows.filter(r=>r[ref]===key))detachRadarBoundaries(p,categoryIdentity(row));const keep=p.rows.map((r,i)=>r[ref]===key?-1:i).filter(i=>i>=0);p.rows=keep.map(i=>p.rows[i]);if(p.evidence)p.evidence=keep.map(i=>p.evidence[i]);list.splice(list.findIndex(o=>o.key===key),1);p.categories=p.categoryObjects.map(c=>c.name);}
 function parseObjectNames(text){return text.split(/\r\n?|\n/).map(name=>name.trim()).filter(Boolean);}
-const objectNames=(p,text)=>categoryScatter(p)||isViolin(p)||isWaterfall(p)||hasBands(p)?text.split(/\r\n?|\n/).map(name=>barCategoryLabel(name.trim())):parseObjectNames(text);
+const objectNames=(p,text)=>categoryScatter(p)||isViolin(p)||isWaterfall(p)||hasLineErrors(p)?text.split(/\r\n?|\n/).map(name=>barCategoryLabel(name.trim())):parseObjectNames(text);
 function applyObjectNames(p,kind,text){
   const names=objectNames(p,text);if(!names.length)throw Error('请至少输入一个名称');
   if(kind==='series'&&p.kind.endsWith('_1')&&names.length>1)throw Error('单系列类型只允许一个系列，请先选择多系列图表');
@@ -311,6 +316,7 @@ function renderSpec(gt,p){
     }
   }for(const child of node.layer||[])view(child);}
   view(out);
+  if(lineBarGT(out))return styleLineBarPreview(out);
   if(bandGT(out))return styleBandPreview(out);
   if(isSeriesAxisSpec(out)){
     const right=out.layer[1].encoding.y;
@@ -931,10 +937,10 @@ function validateModel(p) {
     validateAxes(p,issue);
     return out;
   }
-  if(hasBands(p))validateBands(p,issue);
+  if(hasLineErrors(p))validateLineErrors(p,issue);
   const fields=unique(p.rows.flatMap(r=>Object.keys(r).filter(k=>present(r[k]))));
   for(const name of ['lower','upper','start','end','path_order','stack_order']) {
-    if(hasBands(p)&&['lower','upper'].includes(name))continue;
+    if(hasLineErrors(p)&&['lower','upper'].includes(name))continue;
     if(percent&&['start','end','stack_order'].includes(name))continue;
     // A manual amount or compact GT observation need not have measured endpoints.
     if(ordinaryStack(p)&&p.stackEndpointMode!=='explicit'&&['start','end'].includes(name))continue;
@@ -943,7 +949,7 @@ function validateModel(p) {
   if(p.rows.some(r=>present(r.lower)!==present(r.upper))) issue('error','误差区间需要同时填写 lower 和 upper');
   if(!percent&&p.rows.some(r=>present(r.start)!==present(r.end))) issue('error','堆叠端点需要同时填写 start 和 end');
   if(percent)validatePercentStack(p,issue);
-  if(!bar&&!hasBands(p)&&fields.some(f=>['lower','upper','start','end','stack_order'].includes(f))) issue('error','当前规范中折线和散点只支持 x/y、系列与路径顺序；误差区间仅用于柱图');
+  if(!bar&&!hasLineErrors(p)&&fields.some(f=>['lower','upper','start','end','stack_order'].includes(f))) issue('error','当前规范中折线和散点只支持 x/y、系列与路径顺序；误差区间仅用于柱图');
   if(!stack&&fields.some(f=>['start','end','stack_order'].includes(f))) issue('error','只有堆叠图可填写堆叠端点或 stack_order');
   if(!line&&fields.includes('path_order')) issue('error','只有折线图可填写 path_order');
   const ids=unique(p.rows.map(identity));
@@ -965,7 +971,7 @@ function validateModel(p) {
     for(const channel of ['x','y']) {
       const quantitative=bar?(isHorizontal(p)?channel==='x':channel==='y'):channel!==discrete&&channel!==temporal;
       const field=bar?'value':channel;
-      if(!percent&&quantitative&&p.axes?.[numericChannelAxis(p,channel,identity(r))]?.type==='log'&&(!(r[field]>0)||(!hasBands(p)||channel==='y')&&['lower','upper','start','end'].some(k=>present(r[k])&&r[k]<=0))) issue('error',prefix+'对数轴数值及区间必须大于零');
+      if(!percent&&quantitative&&p.axes?.[numericChannelAxis(p,channel,identity(r))]?.type==='log'&&(!(r[field]>0)||(!hasLineErrors(p)||channel==='y')&&['lower','upper','start','end'].some(k=>present(r[k])&&r[k]<=0))) issue('error',prefix+'对数轴数值及区间必须大于零');
     }
     for(const [key,value] of Object.entries(r)) if(typeof value==='number'&&!Number.isFinite(value)) issue('error',prefix+key+' 不能为 NaN 或 Infinity');
   });
@@ -1209,7 +1215,7 @@ function mapPercentScales(spec,project,reading){
         const index=(t.as??t.flatten??[]).indexOf(def.field);
         if(index>=0&&t.flatten?.[index])fields.get(data).add(t.flatten[index]);
       }
-      if(!reading&&(!guideOwner||node===guideOwner)&&!(bandGT(spec)&&node===spec.layer[1])&&node.encoding?.[ch]&&(!guide||def[guide]!==null)){
+      if(!reading&&(!guideOwner||node===guideOwner)&&!((bandGT(spec)||lineBarGT(spec))&&node===spec.layer[1])&&node.encoding?.[ch]&&(!guide||def[guide]!==null)){
         formatTargets.push({def,guide,key});
       }
     }
@@ -1389,7 +1395,7 @@ function importSpec(input,preferredKind){
   if(Array.isArray(tables)&&!spec.usermeta.semantic)delete spec.usermeta.table_export;
   if(spec.usermeta&&!Object.keys(spec.usermeta).length)delete spec.usermeta;
   const p=violinGT(spec)?importViolinSpec(spec):mosaicGT(spec)?importMosaicSpec(spec,flags):forestGT(spec)?importForestSpec(spec,preferredKind,flags,input.data?.values):
-    bandGT(spec)?importBandSpec(spec,flags):waterfallGT(spec)?importWaterfall(spec,preferredKind):radarGT(spec)?importRadarSpec(spec,flags.y):stackEntryGT?importStackEntry(spec,preferredKind,flags):
+    bandGT(spec)||lineBarGT(spec)?importLineErrorSpec(spec,flags):waterfallGT(spec)?importWaterfall(spec,preferredKind):radarGT(spec)?importRadarSpec(spec,flags.y):stackEntryGT?importStackEntry(spec,preferredKind,flags):
     isSeriesAxisSpec(spec)?importSeriesAxisSpec(spec,flags):baseImport(spec,preferredKind,flags);
   if(isForest(p)&&guides.x)delete guides.x.domain;
   p.percentLabels=flags;
@@ -1437,7 +1443,7 @@ function baseSpec(p,observation=row=>row) {
   if(isComposite(p))return makeCompositeSpec(p,observation);
   const errors=validate(p).filter(x=>x.severity==='error');
   if(errors.length) throw Error(errors.map(x=>x.message).join('\n'));
-  return hasBands(p)?makeBandSpec(ensureIdentities(copy(p)),observation):unitSpec(p,observation);
+  return hasLineErrors(p)?makeLineErrorSpec(ensureIdentities(copy(p)),observation):unitSpec(p,observation);
 }
 function unitSpec(p,observation){
   if(isViolin(p))return makeViolinSpec(ensureIdentities(copy(p)),observation);
@@ -1464,7 +1470,7 @@ function unitSpec(p,observation){
   const categoryLabel=key=>lineCategory?String(categoryName(p,key)):categoryName(p,key);
   const categoryLabels=categoryKeys.map(categoryLabel);
   const useCategoryIDs=!single&&(bar||lineCategory||p.xType==='ordinal')&&
-    (unique(categoryLabels).length<categoryKeys.length||(bar||hasBands(p))&&categoryLabels.includes(UNNAMED_CATEGORY));
+    (unique(categoryLabels).length<categoryKeys.length||(bar||hasLineErrors(p))&&categoryLabels.includes(UNNAMED_CATEGORY));
   const categoryID=categoryField+'_id',prefix=bar?'C':categoryField.toUpperCase();
   const observedCategories=p.categoryObjects.filter(c=>categoryKeys.includes(c.key));
   const standardID=new RegExp('^'+prefix+'[1-9][0-9]*$');
@@ -2720,7 +2726,7 @@ function keepOtherAreaMode(p,next){
   if(!isArea(next)||next.kind!==p.kind)return;
   next.areaModes=areaMode(next)===areaMode(p)?p.areaModes:{[areaMode(p)]:areaModeData(p)};
 }
-const LINE_MODE_FIELDS=[...AREA_MODE_FIELDS,'legend','smoothPositioned','smoothPhase','smoothSkipped'];
+const LINE_MODE_FIELDS=[...AREA_MODE_FIELDS,'legend','smoothPositioned','smoothPhase','smoothSkipped','errorFlow'];
 const lineModeFields=p=>supportsSeriesAxes(p)?[...LINE_MODE_FIELDS,'dualYAxis','rightYTitle']:LINE_MODE_FIELDS;
 const lineMode=p=>lineCategoryAxis(p)??(smoothTimeAxis(p)?smoothTimeAxis(p)+'-temporal':'quantitative');
 const lineModeData=p=>Object.fromEntries(lineModeFields(p).map(key=>[key,p[key]]));
@@ -3638,7 +3644,12 @@ function restoreInteraction(state,scope,entry){
       else assist()[key]=clone(value);
     }
   }
-  const restoreTool=changed('tool')||scope==='data'&&(changed('pendingStart')||changed('percentStackHeightCapture'))||
+  if(scope==='calibration'&&entry?.before.tool==='anchor-run'){
+    const a=assist();
+    a.category=state.target.category;
+    a.series=state.target.series;
+  }
+  const restoreTool=state.tool==='anchor-run'||changed('tool')||scope==='data'&&(changed('pendingStart')||changed('percentStackHeightCapture'))||
     scope==='calibration'&&changed('heatmapCapture');
   if(!entry||scope==='calibration'&&(restoreTool||tool==='calibrate'))calTarget=state.calTarget;
   if(restoreTool)setTool(state.tool);
@@ -4686,7 +4697,7 @@ function columns(){if(extendedStack(p))return [
   ...(!stackEntrySingle(p)?['category']:[]),'value',...(p.stackEntry.mode==='dual'?['absolute_value']:[]),'series'
 ];if(isForest(p))return forestColumns(p);if(isBubble(p))return [...bubblePositionAxes(p),bubbleField(p),...(bubbleColorActive(p)?['color']:[]),...(bubbleUsesSeries(p)?['series']:[]),'bubbleStatus'];if(isSmoothLine(p)){const axis=lineCategoryAxis(p);return ['x',...(axis==='x'?['_curvePosition']:[]),'y',...(axis==='y'?['_curvePosition']:[]),...(p.kind.endsWith('_n')||p.legend?['series']:[])];}if(isRadar(p))return ['category','value',...(!isSingleRadar(p)||p.legend?['series']:[]),...(isRadarStack(p)?['stack_order']:[])];if(isComposite(p))return ['category','value','series',...(hasErrors(p)?['lower','upper']:[]),...($('advancedFields').checked?['path_order']:[])];if(isPie(p))return isMultiRingPie(p)?['category','value','pieStatus']:['category','value'];if(isBox(p))return ['category',...BOX_FIELDS,'outliers'];const series=p.kind.endsWith('_1')?[]:['series'];if(isArea(p))return [categoryField(p),'y','baseline',...series,...(p.kind==='area_stack'?['stack_order']:[])];if(isHistogramStack(p))return ['histogram_bin','value','series','stack_order'];if(isHistogram(p))return [...HISTOGRAM_FIELDS,...series];return bar()?['category','value',...series,...(isStack(p)?['start','end']:[]),...(isPercentStack(p)?['difference','stack_order']:[]),...(hasErrors(p)?['lower','upper']:[])]:['x','y',...series,...(!p.layerPeer&&p.kind.startsWith('line')&&$('advancedFields').checked?['path_order']:[])];}
 const columnNames={extra_value:'附加值',bubbleStatus:'标注状态',color:'颜色数值',pieStatus:'标注状态',absolute_value:'绝对值',role:'统计角色',group:'分组',weight:'权重',lower_clipped:'下限截断',upper_clipped:'上限截断',size:'大小',size_relative:'面积占比',_curvePosition:'采样位置',category:'类别',histogram_bin:'所属分箱',bin_start:'分箱起始 bin_start',bin_end:'分箱结束 bin_end',value:'数值',series:'系列',x:'X',y:'Y',baseline:'下界 baseline',start:'段起点',end:'段终点',difference:'端点差值',stack_order:'堆叠顺序',path_order:'路径顺序',lower:'下限',upper:'上限',q1:'Q1',median:'中位数',q3:'Q3',outliers:'异常值'};
-function table(){if(isWaterfall(p))return renderWaterfallTable();if(categoryScatter(p))return renderScatterGrid();if(isViolin(p))return violinTable();if(stackGrid(p))return renderStackGrid();if(isMosaic(p)){renderMosaicTable();return;}if(isHeatmap(p)){syncHeatmapTable();return;}const cols=columns();if(hasBands(p))cols.push('lower','upper');const bubble=isBubble(p),forest=isForest(p)?{...forestFlags(p),groupNames:forestGroupNames(p)}:null;$('tableHead').innerHTML='<tr><th># / 来源</th>'+cols.map(k=>`<th>${hasBands(p)&&bandNames[k]?bandNames[k]:forest&&k==='extra_value'?esc(p.forest.extraTitle||columnNames[k]):isArea(p)&&k==='y'?'上界 Y':isHistogram(p)&&k==='value'?'统计值 value':(extendedStack(p)?stackEntryPercent(p):isPercentStack(p))&&k==='value'?'占比 (%)':columnNames[k]}</th>`).join('')+'</tr>';
+function table(){if(isWaterfall(p))return renderWaterfallTable();if(categoryScatter(p))return renderScatterGrid();if(isViolin(p))return violinTable();if(stackGrid(p))return renderStackGrid();if(isMosaic(p)){renderMosaicTable();return;}if(isHeatmap(p)){syncHeatmapTable();return;}const cols=columns();if(hasLineBars(p))cols.push('_barSide');if(hasLineErrors(p))cols.push('lower','upper');const bubble=isBubble(p),forest=isForest(p)?{...forestFlags(p),groupNames:forestGroupNames(p)}:null;$('tableHead').innerHTML='<tr><th># / 来源</th>'+cols.map(k=>`<th>${hasLineErrors(p)&&bandNames[k]?bandNames[k]:forest&&k==='extra_value'?esc(p.forest.extraTitle||columnNames[k]):isArea(p)&&k==='y'?'上界 Y':isHistogram(p)&&k==='value'?'统计值 value':(extendedStack(p)?stackEntryPercent(p):isPercentStack(p))&&k==='value'?'占比 (%)':columnNames[k]}</th>`).join('')+'</tr>';
 const visible=tableRowIndices(p);
 $('tableBody').innerHTML=visible.map((i,j)=>{
 const r=p.rows[i];
@@ -4694,7 +4705,10 @@ const bubbleValues=bubble?bubbleObservation(p,r,p.evidence?.[i]):null;
 return `<tr class="${i===selected?'selected':''}" data-row="${i}"><td>${(isStat(p)||isForest(p))?`<button class="small" data-move="-1" data-index="${i}" title="上移类别">↑</button><button class="small" data-move="1" data-index="${i}" title="下移类别">↓</button> `:isBubble(p)?bubbleRowOrderButtons(i):''}${j+1} ${isHistogram(p)?'<span data-row-source>'+rowSource(i)+'</span>':(isMultiRingPie(p)&&p.evidence?.[i]?.source==='pie_angle_measurement'||p.evidence?.[i]?.source==='stack_entry_measurement'||p.evidence?.[i]?.pixel&&!(isPercentStack(p)&&p.evidence[i].valueOverride))?'⌖':'✎'}${discreteSmooth(p)?
   ` <small data-smooth-sample="${freeSmoothRow(p,r)?'free':'fixed'}">${freeSmoothRow(p,r)?'自由采样':'固定点'}</small>`:''}${isBubble(p)&&r.needs_review?' <small>needs_review</small>':''}</td>${cols.map(k=>{
 if(forest)return forestCell(r,i,k,forest);
-if(isLine(p)&&['lower','upper'].includes(k)&&!seriesBand(p,identity(r)))return '<td>—</td>';
+if(k==='_barSide')return lineBarCell(r,i);
+if(hasLineBars(p)&&['lower','upper'].includes(k)&&!requiredBounds(p,r).includes(k))
+  return '<td>'+esc(finite(r[k])?r[k]:'—')+'</td>';
+if(isLine(p)&&['lower','upper'].includes(k)&&!seriesLineError(p,identity(r)))return '<td>—</td>';
 if(isComposite(p)&&(['lower','upper'].includes(k)&&compositeRole(p,identity(r))==='line'||k==='path_order'&&compositeRole(p,identity(r))==='bar'))return '<td>—</td>';
 if(isMultiRingPie(p)){
   if(k==='category')return `<td>${esc(r.category)}</td>`;
@@ -4759,7 +4773,10 @@ function syncCategoryList(){
   },{form:true});}};
 }
 function scheduleDraftSave(){clearTimeout(saveTimer);saveTimer=setTimeout(saveDraft,450);}
-function refresh(form=false,keepTable=false){ensureIdentities(p);queueUI();if(form)syncForm();if(keepTable)syncHistoryControls();else table();syncAssist();syncPercentStackHeightPanel();if(typeof syncAiPreannotationBanner==='function')syncAiPreannotationBanner();draw();clearTimeout(renderTimer);renderTimer=setTimeout(render,130);scheduleDraftSave();}
+function refresh(form=false,keepTable=false){
+  ensureIdentities(p);
+  if(hasLineBars(p)&&p.errorFlow==='fill'&&tool==='point')focusPendingBar();
+  queueUI();if(form)syncForm();if(keepTable)syncHistoryControls();else table();syncAssist();syncPercentStackHeightPanel();if(typeof syncAiPreannotationBanner==='function')syncAiPreannotationBanner();draw();clearTimeout(renderTimer);renderTimer=setTimeout(render,130);scheduleDraftSave();}
 // Keep the completed layer visible while entering the other. Partial
 // previews never populate lastSpec or satisfy the export review gate.
 async function previewCompletedLayer(version){
@@ -4945,9 +4962,9 @@ function syncPercentStackAssist(target){
 }
 function areaComplete(row){return finite(row?.y)&&finite(row?.baseline);}
 function targetComplete(t){
-  if(seriesBand(p,t.series)){
+  if(seriesLineError(p,t.series)){
     const row=p.rows[targetIndex(t)];
-    return smoothTargetSkipped(p,t)||bandFields.every(field=>finite(row?.[field]));
+    return smoothTargetSkipped(p,t)||linePointDone(p,row);
   }
   if(isWaterfall(p)){
     const row=p.rows[targetIndex(t)];
@@ -4966,7 +4983,7 @@ function targetComplete(t){
   if(isBox(p))return !!row&&BOX_FIELDS.every(k=>finite(row[k]));
   return hasErrors(p)&&(!isComposite(p)||compositeRole(p,t.series)==='bar')?errorComplete(t):!!row;
 }
-function nextTarget(){const a=assist(),pairs=targetPairs(),at=pairs.findIndex(t=>t.series===a.series&&t.category===a.category);for(let offset=1;offset<=pairs.length;offset++){const t=pairs[(Math.max(at,0)+offset)%pairs.length];if(isViolin(p)||categoryScatter(p)||discreteSmooth(p)||isRadar(p)||isWaterfall(p)||hasBands(p)||isStack(p)?!targetComplete(t):targetIndex(t)<0||(isBox(p)||isNominalArea(p))&&!targetComplete(t)){if(isBox(p))a.boxField='lower';if(isStack(p))delete a.percentStackEndpoint;a.series=t.series;a.category=t.category;syncAssist();return true;}}syncAssist();return false;}
+function nextTarget(){const a=assist(),pairs=targetPairs(),at=pairs.findIndex(t=>t.series===a.series&&t.category===a.category);for(let offset=1;offset<=pairs.length;offset++){const t=pairs[(Math.max(at,0)+offset)%pairs.length];if(isViolin(p)||categoryScatter(p)||discreteSmooth(p)||isRadar(p)||isWaterfall(p)||hasLineErrors(p)||isStack(p)?!targetComplete(t):targetIndex(t)<0||(isBox(p)||isNominalArea(p))&&!targetComplete(t)){if(isBox(p))a.boxField='lower';if(isStack(p))delete a.percentStackEndpoint;a.series=t.series;a.category=t.category;syncAssist();return true;}}syncAssist();return false;}
 function errorTask(){if(!hasErrors(p)||isStack(p))return null;const a=assist(),pairs=targetPairs();
   const fields=t=>isComposite(p)&&compositeRole(p,t.series)==='line'?['value']:['value','upper','lower'];
   const missing=t=>{const i=targetIndex(t);return i<0||!finite(p.rows[i][t.field]);};
@@ -5126,7 +5143,7 @@ function syncAssist(){
     if(tool==='curve-insert'&&!activeSmooth(p))setTool('point');
     syncSmoothForm();
   }
-  const a=assist(),task=syncErrorTarget();$('errorOrderLabel').hidden=!hasErrors(p)||isStack(p);$('errorOrder').value=a.errorOrder;for(const k of ['lower','upper'])document.querySelector('[data-tool='+k+']').hidden=!hasErrors(p);
+  const a=assist(),task=tool==='anchor-run'?null:syncErrorTarget();$('errorOrderLabel').hidden=!hasErrors(p)||isStack(p);$('errorOrder').value=a.errorOrder;for(const k of ['lower','upper'])document.querySelector('[data-tool='+k+']').hidden=!hasErrors(p);
   for(const k of ['area-upper','area-baseline']){
     const button=document.querySelector('[data-tool='+k+']');
     button.hidden=!isArea(p);button.disabled=!p.rows[selected]||!(isNominalArea(p)?present(p.rows[selected].category):finite(p.rows[selected].x));
@@ -5169,6 +5186,15 @@ function syncAssist(){
   $('unlockPoint').disabled=selected<0||!p.evidence?.[selected]?.fixedX;
   syncBoxTarget();syncPieAngles();syncRadarAssist();syncSmoothAssist();syncBubbleControls();syncForestAssist();syncStackEntryAssist();syncMosaicAssist();if(isViolin(p))syncViolinAssist(a);$('magnifier').hidden=hideAnnotations||!image||!a.magnify||!hover;document.querySelector('.lens-dock').hidden=!a.magnify;document.querySelector('.image-stage').classList.toggle('no-lens',!a.magnify);
   syncBandAssist();
+  const running=tool==='anchor-run';
+  $('pickCategories').disabled=!image||!a.category;
+  $('pickCategories').textContent=running?'结束连续定位':'连续定位刻度';
+  if(running){
+    const index=p.categoryObjects.findIndex(c=>c.key===a.category);
+    const label=`连续定位 ${index+1}/${p.categoryObjects.length} · ${targetLabel(a.category)}`;
+    $('targetTop').textContent=$('targetHint').textContent=label;
+    $('hint').textContent=label+' · 点击原图刻度后自动切换，Esc 结束';
+  }
 }
 function constrainAdd(pt){
   const axis=discreteSmooth(p);
@@ -5189,7 +5215,7 @@ function constrainDrag(pt,i,kind='pixel',shift=false){if(isRadar(p))return bound
   if(shift&&dragOrigin){if(Math.abs(out.x-dragOrigin.x)>=Math.abs(out.y-dragOrigin.y))out.y=dragOrigin.y;else out.x=dragOrigin.x;}return out;
 }
 function editHandle(i,kind,pt){
-  if(isLine(p)&&seriesBand(p,identity(p.rows[i])))return editBandHandle(i,kind,pt);
+  if(isLine(p)&&seriesLineError(p,identity(p.rows[i])))return editBandHandle(i,kind,pt);
   if(isViolin(p))return editViolinHandle(i,kind,pt);
   if(isForest(p)){
     calibrated();
@@ -5262,9 +5288,9 @@ function drawGuides(){
   if(isMosaic(p)){drawMagnifier(hover,!!hover&&assist().magnify);return;}
   if(extendedStack(p)&&p.stackEntry.calibration==='ratio'){drawMagnifier(hover,!!hover&&assist().magnify);return;}
   if(isPie(p)||isHeatmap(p)||isRadar(p))return;
-  const a=assist(),e=p.evidence?.[selected],selectedPt=e?.[selectedHandle]||e?.pixel;
+  const a=assist(),e=visibleLinePoint(selected)&&p.evidence?.[selected],selectedPt=e?.[selectedHandle]||e?.pixel;
   let pt=drag!==null||tool==='select'&&selectedPt?selectedPt:hover||selectedPt;if(!pt&&tool==='point'){try{if(a.lockX||a.lockCategory)pt=constrainAdd({x:p.axes.x.p1,y:p.axes.y.p1});}catch{}}if(!pt)return;
-  if(hover&&drag===null)try{const task=hasBands(p)&&(tool==='point'||tool.startsWith('band-'))&&bandTask();if(task&&task.field!=='y')pt=bandPoint(task.index,hover);else if(isArea(p)&&areaTool())pt=areaPoint(hover);else if(tool==='point'&&!isHistogram(p))pt=constrainAdd(hover);}catch{}
+  if(hover&&drag===null)try{const task=hasLineErrors(p)&&(tool==='point'||tool.startsWith('band-'))&&bandTask();if(task&&task.field!=='y')pt=bandPoint(task.index,hover);else if(isArea(p)&&areaTool())pt=areaPoint(hover);else if(tool==='point'&&!isHistogram(p))pt=constrainAdd(hover);}catch{}
   const target=isArea(p)&&areaTool()?areaTargetIndex():hover&&tool==='point'&&drag===null?-1:selected;
   const followsRow=hasSeriesAxes(p)&&target>=0||isComposite(p)&&selected>=0&&tool==='select';
   const key=followsRow?identity(p.rows[selected]):a.series;
@@ -5288,7 +5314,13 @@ $('fixedX').onchange=()=>calibrateChange(()=>{
   a.lockX=true;
 });
 $('dragAxis').onchange=()=>{assist().dragAxis=$('dragAxis').value;refresh();};
-for(const id of ['activeSeries','activeCategory'])$(id).onchange=()=>{const a=assist();a[id==='activeSeries'?'series':'category']=$(id).value;if(isStack(p))delete a.percentStackEndpoint;pendingStart=null;if(stackGrid(p)){selected=targetIndex(a);selectedHandle='pixel';}if(isViolin(p)||categoryScatter(p)||id==='activeSeries'&&(isScatterLine(p)||isBubble(p)||isHistogram(p)&&!isHistogramStack(p)))selected=-1;if(isBox(p)){selected=targetIndex(a);selectedHandle=boxHandle(a.boxField);hover=null;}refresh();};
+for(const id of ['activeSeries','activeCategory'])$(id).onchange=()=>{const a=assist();a[id==='activeSeries'?'series':'category']=$(id).value;
+if(id==='activeSeries'&&isolateLineSeries()){
+  previousBarPoint=null;
+  if(!visibleLinePoint(selected)){selected=-1;selectedHandle='pixel';hover=null;}
+  if(tool.startsWith('band-'))setTool('point');
+}
+if(isStack(p))delete a.percentStackEndpoint;pendingStart=null;if(stackGrid(p)){selected=targetIndex(a);selectedHandle='pixel';}if(isViolin(p)||categoryScatter(p)||id==='activeSeries'&&(isScatterLine(p)||isBubble(p)||isHistogram(p)&&!isHistogramStack(p)))selected=-1;if(isBox(p)){selected=targetIndex(a);selectedHandle=boxHandle(a.boxField);hover=null;}refresh();};
 $('nextTarget').onclick=()=>{if(isStack(p)){delete assist().percentStackEndpoint;if(!isPercentStack(p))pendingStart=null;}if(!nextTarget())toast('所有类别和系列均已标注，可点击进度格复查');refresh();};
 $('skipPercentStack').onclick=()=>{
   if(isAxislessStack(p)){skipStackEntrySeries();return;}
@@ -5366,6 +5398,10 @@ $('percentStackHeightCategories').onclick=e=>{
 };
 $('targetGrid').onclick=e=>{const button=e.target.closest('[data-target]');if(!button)return;const t=targetPairs()[+button.dataset.target],a=assist();a.series=t.series;a.category=t.category;if(categoryScatter(p)){selected=-1;refresh();return;}if(isStack(p))delete a.percentStackEndpoint;pendingStart=null;const i=targetIndex(t);if(stackGrid(p))selected=i;if(i>=0){selected=i;selectedHandle=isBox(p)?boxHandle(a.boxField):'pixel';hover=null;}$('hint').textContent=i>=0?'该目标已标注：拖动高亮标记或编辑表格修正。':'点击原图标注当前目标';refresh();};
 $('pickX').onclick=()=>setTool('lock-x');$('pickCategory').onclick=()=>setTool('anchor');
+$('pickCategories').onclick=()=>{
+  setTool(tool==='anchor-run'?'point':'anchor-run');
+  canvas.focus({preventScroll:true});
+};
 $('unlockPoint').onclick=()=>{if(selected<0)return;change(()=>{delete p.evidence[selected].fixedX;});toast('选中点已解除 X 约束，可自由拖动');};
 $('canvasWrap').addEventListener('scroll',()=>{if(hover)draw();});
 
@@ -6653,6 +6689,15 @@ function traceSmoothCanvasPath(ctx,points,vertical=false){
     ctx.bezierCurveTo(p1.x+(p2.x-p0.x)/6,p1.y+(p2.y-p0.y)/6,p2.x-(p3.x-p1.x)/6,p2.y-(p3.y-p1.y)/6,p2.x,p2.y);
   }
 }
+function isolateLineSeries(){
+  return isLine(p)&&!p.layerPeer&&p.series.length>1;
+}
+function visibleLineSeries(key){
+  return !isolateLineSeries()||key===(p.assist?.series??p.series[0].key);
+}
+function visibleLinePoint(index){
+  return visibleLineSeries(p.rows[index]?._seriesKey);
+}
 function draw(){projectionInfo=null;if(!image){canvas.width=0;canvas.height=0;return;}const dpr=window.devicePixelRatio||1;canvas.width=Math.round(image.width*zoom*dpr);canvas.height=Math.round(image.height*zoom*dpr);canvas.style.width=image.width*zoom+'px';canvas.style.height=image.height*zoom+'px';ctx.setTransform(zoom*dpr,0,0,zoom*dpr,0,0);ctx.drawImage(image,0,0);$('zoomText').textContent=Math.round(zoom*100)+'%';if(hideAnnotations)return;if(isHeatmap(p)||isRadar(p))drawMagnifier(hover,!!hover&&assist().magnify);if(!$('overlay').checked){drawGuides();return;}
 const labelsVisible=showAnnotationLabels();
 const mark=(pt,color,text,ring=false)=>{if(!pt||!Number.isFinite(pt.x)||!Number.isFinite(pt.y))return;ctx.strokeStyle=color;ctx.fillStyle=color;ctx.lineWidth=1.5/zoom;ctx.beginPath();ctx.arc(pt.x,pt.y,(ring?7:4)/zoom,0,Math.PI*2);ctx.stroke();ctx.beginPath();ctx.moveTo(pt.x-8/zoom,pt.y);ctx.lineTo(pt.x+8/zoom,pt.y);ctx.moveTo(pt.x,pt.y-8/zoom);ctx.lineTo(pt.x,pt.y+8/zoom);ctx.stroke();if(!labelsVisible||text==='')return;ctx.font=`${11/zoom}px monospace`;ctx.fillText(text,pt.x+9/zoom,pt.y-7/zoom);};
@@ -6666,9 +6711,9 @@ if(isForest(p))p.forest.references.forEach((r,i)=>mark(r.pixel,'#64748b','R'+(i+
 if(isHistogramStack(p))drawHistogramRun(mark);
 if(extendedStack(p))drawStackEntry(mark);
 else if(isPercentStack(p))drawPercentStackHeights(mark);
-if($('connect').checked&&(p.kind.startsWith('line')||isComposite(p)))for(const s of p.series.filter(s=>!isComposite(p)||s.role==='line')){const smooth=isSmoothLine(p)||isScatterLine(p)&&curveMode(s)==='monotone',vertical=smooth&&(smoothTimeAxis(p)==='y'||nominalType(p.yType)),hasPath=p.rows.some(r=>finite(r.path_order));const pts=p.rows.map((r,i)=>({r,e:p.evidence?.[i]})).filter(v=>identity(v.r)===s.key&&v.e?.pixel).sort((a,b)=>discreteSmooth(p)||smoothTimeAxis(p)?smoothRowPosition(p,a.r)-smoothRowPosition(p,b.r):hasPath?(a.r.path_order??0)-(b.r.path_order??0):smooth?(vertical?a.e.pixel.y-b.e.pixel.y:a.e.pixel.x-b.e.pixel.x):0);ctx.beginPath();if(smooth)traceSmoothCanvasPath(ctx,pts.map(v=>v.e.pixel),vertical);else pts.forEach((v,i)=>{const q=v.e.pixel;ctx[i?'lineTo':'moveTo'](q.x,q.y)});ctx.strokeStyle=s.color||'#06a77d';ctx.lineWidth=1.5/zoom;ctx.stroke();}
+if($('connect').checked&&(p.kind.startsWith('line')||isComposite(p)))for(const s of p.series.filter(s=>visibleLineSeries(s.key)&&(!isComposite(p)||s.role==='line'))){const smooth=isSmoothLine(p)||isScatterLine(p)&&curveMode(s)==='monotone',vertical=smooth&&(smoothTimeAxis(p)==='y'||nominalType(p.yType)),hasPath=p.rows.some(r=>finite(r.path_order));const pts=p.rows.map((r,i)=>({r,e:p.evidence?.[i]})).filter(v=>identity(v.r)===s.key&&v.e?.pixel).sort((a,b)=>discreteSmooth(p)||smoothTimeAxis(p)?smoothRowPosition(p,a.r)-smoothRowPosition(p,b.r):hasPath?(a.r.path_order??0)-(b.r.path_order??0):smooth?(vertical?a.e.pixel.y-b.e.pixel.y:a.e.pixel.x-b.e.pixel.x):0);ctx.beginPath();if(smooth)traceSmoothCanvasPath(ctx,pts.map(v=>v.e.pixel),vertical);else pts.forEach((v,i)=>{const q=v.e.pixel;ctx[i?'lineTo':'moveTo'](q.x,q.y)});ctx.strokeStyle=s.color||'#06a77d';ctx.lineWidth=1.5/zoom;ctx.stroke();}
 const stackNumbers=categoryScatter(p)?scatterDisplayNumbers:stackGrid(p)?stackDisplayNumbers:null;
-if(!extendedStack(p))p.rows.forEach((r,i)=>{if(isWaterfall(p)&&r.missing||isBubble(p)&&r._bubbleAbsent)return;const e=p.evidence?.[i];if(isBox(p)){for(const k of handleKeys(i))mark(e[k],i===selected&&k===selectedHandle?'#007bea':'#e85b35',`${i+1}${boxHandleField(k)==='outliers'?'o'+(+k.match(/\d+/)[0]+1):statPointLabels[boxHandleField(k)]}`,i===selected&&k===selectedHandle);return;}const color=p.series.find(s=>s.key===identity(r))?.color||'#e85b35';if(isHistogram(p)){
+if(!extendedStack(p))p.rows.forEach((r,i)=>{if(!visibleLinePoint(i)||isWaterfall(p)&&r.missing||isBubble(p)&&r._bubbleAbsent)return;const e=p.evidence?.[i];if(isBox(p)){for(const k of handleKeys(i))mark(e[k],i===selected&&k===selectedHandle?'#007bea':'#e85b35',`${i+1}${boxHandleField(k)==='outliers'?'o'+(+k.match(/\d+/)[0]+1):statPointLabels[boxHandleField(k)]}`,i===selected&&k===selectedHandle);return;}const color=p.series.find(s=>s.key===identity(r))?.color||'#e85b35';if(isHistogram(p)){
   for(const k of handleKeys(i))mark(e?.[k],color,`${i+1}${histogramPointLabels[k]}`,i===selected&&k===selectedHandle);
   return;
 }mark(pointPixel(r,e),color,isArea(p)?`${i+1}U`:String(stackNumbers?.[i]??i+1),i===selected&&(!isArea(p)||selectedHandle==='pixel'));if(isArea(p)&&e?.baselinePixel)mark(e.baselinePixel,color,`${i+1}L`,i===selected&&selectedHandle==='baselinePixel');
@@ -6679,6 +6724,7 @@ drawGuides();if(tool==='point'&&isStack(p)&&!extendedStack(p)){
   if(end)mark(end,'#ffae00','终点');
 }for(const a of isComposite(p)||isLine(p)||isForest(p)||extendedStack(p)||hasSeriesAxes(p)?requiredAxes(p):isNominalArea(p)?['y']:['x','y'])drawCalibrationPoints(a,mark); }
 function setTool(t){
+  previousBarPoint=null;
   activeShortcutScope='canvas';
   if(!['heatmap-corners','heatmap-boundary','heatmap-color'].includes(t))heatmapCapture=null;
   if(t!=='percent-stack-height')percentStackHeightCapture=null;
@@ -6690,6 +6736,7 @@ function setTool(t){
     if(!required.includes(calTarget[0]))calTarget=(required[0]??'x')+'1';
     if(t==='calibrate'&&!required.length)t='select';
   }
+  if(t==='anchor-run'&&(!categorical()||freeSmoothPhase(p)))t='select';
   if(t.startsWith('violin-')&&!isViolin(p))t='select';
   if(isMosaic(p)&&!['select','point'].includes(t))t='select';
   if(extendedStack(p)&&p.stackEntry.calibration==='ratio'&&t==='calibrate')t='select';
@@ -6973,9 +7020,10 @@ function recalculate(axis){
   if(extendedStack(p)){recalculateStackEntry(p);return;}
   if(axis===smoothTimeAxis(p)){
     for(const [index,row] of p.rows.entries()){
+      if(p.evidence?.[index]?.manualX){moveLineBarX(p,index);continue;}
       const point=p.evidence?.[index]?.pixel;
       if(point)Object.assign(row,measuredSmoothTime(p,axis,point[axis]));
-      else if(seriesBand(p,identity(row))&&finite(p.evidence[index]?.xPixel))
+      else if(seriesLineError(p,identity(row))&&finite(p.evidence[index]?.xPixel))
         Object.assign(row,measuredSmoothTime(p,axis,p.evidence[index].xPixel));
     }
     refreshSmoothTime(p);
@@ -6997,9 +7045,10 @@ function recalculateRows(p,axis){
   for(const [i,row] of p.rows.entries()){
     const evidence=p.evidence?.[i];
     if(!evidence)continue;
-    if(axis==='x'&&seriesBand(p,identity(row))&&!lineCategoryAxis(p)&&finite(evidence.xPixel)&&!evidence.fixedX)
+    if(axis==='x'&&evidence.manualX){moveLineBarX(p,i);continue;}
+    if(axis==='x'&&seriesLineError(p,identity(row))&&!lineCategoryAxis(p)&&finite(evidence.xPixel)&&!evidence.fixedX)
       row.x=measureProjectAxis(p,'x',evidence.xPixel);
-    if(axis==='y'&&seriesBand(p,identity(row))){
+    if(axis==='y'&&seriesLineError(p,identity(row))){
       for(const field of ['upper','lower']){
         const point=evidence[field+'Pixel'];
         if(point)row[field]=measureProjectAxis(p,'y',point.y);
@@ -7047,24 +7096,33 @@ if(tool==='lock-x'){
     a.fixedXValue=measureProjectAxis(p,'x',raw.x);a.fixedXPixel=raw.x;a.lockX=true;setTool('point');});hover=raw;draw();
   toast('X 已固定，沿竖直参考线寻找 Y');return;
 }
-if(tool==='anchor'){
-  const a=assist(),anchor=anchorKey(),axis=categoryPixelAxis();
-  if(!a.category)throw Error('请先填写并选择当前类别');
-  const locate=()=>{
+if(tool==='anchor'||tool==='anchor-run'){
+  if(e.button!==0)return;
+  const a=assist(),anchor=anchorKey(),axis=categoryPixelAxis(),running=tool==='anchor-run';
+  const index=p.categoryObjects.findIndex(c=>c.key===a.category);
+  if(index<0)throw Error('请先填写并选择当前类别');
+  const category=p.categoryObjects[index],next=running&&p.categoryObjects[index+1];
+  if(calibrateChange(()=>{
     a.categoryPixels[anchor]=raw[axis];a.lockCategory=true;
-    if(discreteSmooth(p)){
-      const category=p.categoryObjects.find(item=>item.key===a.category),newAnchor=!finite(category.curvePixel);
+    const smooth=discreteSmooth(p),newAnchor=!finite(category.curvePixel);
+    if(smooth){
       category.curvePixel=raw[axis];
       refreshSmoothPositions(p);
-      if(newAnchor&&p.categoryObjects.every(item=>finite(item.curvePixel))){
-        const first=targetPairs().find(target=>!smoothFixedDone(p,target));
-        if(first){a.category=first.category;a.series=first.series;}
-      }
     }
-  };
-  if(calibrateChange(()=>{locate();setTool('point');},{form:isSmoothLine(p)})){
-    hover=raw;draw();toast('当前位置已固定，可直接测数值');
-  }return;
+    if(next){a.category=next.key;return;}
+    if(running){
+      const pending=targetPairs().find(t=>t.series===a.series&&!targetComplete(t));
+      a.category=pending?.category??p.categoryObjects[0].key;
+    }else if(smooth&&newAnchor&&p.categoryObjects.every(item=>finite(item.curvePixel))){
+      const first=targetPairs().find(target=>!smoothFixedDone(p,target));
+      if(first){a.category=first.category;a.series=first.series;}
+    }
+    setTool('point');
+  },{form:isSmoothLine(p)})){
+    hover=raw;draw();
+    if(!next)toast(running?'连续定位完成，已切回取点':'当前位置已固定，可直接测数值');
+  }
+  return;
 }
 if(tool==='calibrate'&&calTarget.includes(':')){
   const [a,index,field]=calTarget.split(':');
@@ -7082,7 +7140,7 @@ if(isWaterfall(p)&&tool==='point'){if(e.button===0)measureWaterfall(raw);return;
 if(isPercentStack(p)&&tool==='point'){if(e.button===0)measurePercentStackEndpoint(raw);return;}
 if(isArea(p)&&areaTool()){measureArea(raw);return;}
 if(tool==='point'&&straightComplete()){toast('直线只需两个端点，可拖动端点修改');return;}
-if(hasBands(p)&&(tool==='point'||tool.startsWith('band-'))&&e.button===0&&measureBand(raw))return;
+if(hasLineErrors(p)&&(tool==='point'||tool.startsWith('band-'))&&e.button===0&&measureBand(raw))return;
 if(activeSmooth(p)&&['point','curve-insert'].includes(tool)){if(e.button===0)recordSmoothPoint(raw,tool==='curve-insert');return;}
 if(tool==='series-retake'){if(e.button===0&&hasSeriesAxes(p))retakeSeriesPoint(raw);return;}
 if(tool==='point'&&hasErrors(p)&&!isStack(p)){measureError(raw);return;}
@@ -7090,7 +7148,7 @@ if(tool==='point'&&isStack(p)&&assist().percentStackEndpoint?.target===percentTa
   if(e.button===0)measureStackEndpoint(raw);
   return;
 }
-if((tool==='select'||tool==='point'&&!categoryScatter(p)&&!isBox(p)&&!(isStack(p)&&targetIndex(assist())<0))&&(!e.altKey||isArea(p))){let best=null,d=10/zoom;const chosen=!extendedStack(p)&&p.evidence?.[selected]?.[selectedHandle];if(tool==='select'&&chosen&&Math.hypot(raw.x-chosen.x,raw.y-chosen.y)<d)best={i:selected,kind:selectedHandle};if(!best)p.evidence?.forEach((v,i)=>{for(const kind of handleKeys(i)){if(!v?.[kind])continue;const dist=Math.hypot(raw.x-v[kind].x,raw.y-v[kind].y);if(dist<d){best={i,kind};d=dist;}}});if(best){const before=checkpoint();selected=best.i;selectedHandle=best.kind;if(isBox(p)){assist().category=p.rows[selected]._categoryKey;assist().boxField=boxHandleField(best.kind);assist().outlierTarget=assist().boxField==='outliers'?best.kind.match(/\d+/)[0]:'new';}drag={...best,before,edited:false};dragOrigin={...p.evidence[selected][selectedHandle]};try{canvas.setPointerCapture(e.pointerId);}catch{}table();syncAssist();draw();return;}if(tool==='select'){selected=-1;selectedHandle='pixel';table();syncAssist();draw();return;}}
+if((tool==='select'||tool==='point'&&!categoryScatter(p)&&!isBox(p)&&!(isStack(p)&&targetIndex(assist())<0))&&(!e.altKey||isArea(p))){let best=null,d=10/zoom;const chosen=!extendedStack(p)&&visibleLinePoint(selected)&&p.evidence?.[selected]?.[selectedHandle];if(tool==='select'&&chosen&&Math.hypot(raw.x-chosen.x,raw.y-chosen.y)<d)best={i:selected,kind:selectedHandle};if(!best)p.evidence?.forEach((v,i)=>{if(!visibleLinePoint(i))return;for(const kind of handleKeys(i)){if(!v?.[kind])continue;const dist=Math.hypot(raw.x-v[kind].x,raw.y-v[kind].y);if(dist<d){best={i,kind};d=dist;}}});if(best){const before=checkpoint();selected=best.i;selectedHandle=best.kind;if(isBox(p)){assist().category=p.rows[selected]._categoryKey;assist().boxField=boxHandleField(best.kind);assist().outlierTarget=assist().boxField==='outliers'?best.kind.match(/\d+/)[0]:'new';}drag={...best,before,edited:false};dragOrigin={...p.evidence[selected][selectedHandle]};try{canvas.setPointerCapture(e.pointerId);}catch{}table();syncAssist();draw();return;}if(tool==='select'){selected=-1;selectedHandle='pixel';table();syncAssist();draw();return;}}
 if(tool==='lower'||tool==='upper'){if(isComposite(p)&&selected>=0&&compositeRole(p,identity(p.rows[selected]))!=='bar')throw Error('误差区间仅适用于柱系列');calibrated(false,selected>=0?identity(p.rows[selected]):null);if(selected<0)throw Error('请先选中一条数据记录');if(!bar())throw Error('当前规范只在柱图中导出误差区间');change(()=>{const axis=horizontal()?'x':'y';p.rows[selected][tool]=measureProjectAxis(p,measurementAxis(p,identity(p.rows[selected])),raw[axis]);clearMeasuredField(p.rows[selected],tool);p.evidence[selected]??={role:'transcribed'};p.evidence[selected][tool+'Pixel']=raw;selectedHandle=tool+'Pixel';});return;}
 if(tool==='point'&&isBox(p)){const pt=constrainAdd(raw);calibrated();change(()=>measureBox(pt));return;}
 if(tool==='point'&&isStack(p)){if(e.button===0)measureStackEndpoint(raw);return;}
@@ -7119,13 +7177,13 @@ if(categoryScatter(p)){
 if(stackGrid(p))return clickStackCell(e);if((isStat(p)||isForest(p)||isMosaic(p)||isBubble(p))&&e.target.closest('button'))return;const row=e.target.closest('[data-row]');if(row){selected=+row.dataset.row;
 if(isViolin(p))$('deleteRow').disabled=false;
 if(isMosaic(p)){assist().category=p.rows[selected]._categoryKey;$('deleteRow').disabled=false;}
-if(hasBands(p)||isWaterfall(p)||isViolin(p)||isRadar(p)||isNominalArea(p)||isStack(p)||isBubble(p)){
+if(isolateLineSeries()||hasLineErrors(p)||isWaterfall(p)||isViolin(p)||isRadar(p)||isNominalArea(p)||isStack(p)||isBubble(p)){
   const a=assist(),category=categoryIdentity(p.rows[selected]),series=identity(p.rows[selected]);
   if(isStack(p)&&(category!==a.category||series!==a.series)){
     delete a.percentStackEndpoint;
     if(!isPercentStack(p))pendingStart=null;
   }
-  if(!hasBands(p)||category)a.category=category;
+  if(!isLine(p)||category)a.category=category;
   a.series=series;
 }
 if(isHistogramStack(p)&&!activeHistogramRun()){
@@ -7164,6 +7222,7 @@ function editPercentStackCell(index,field,input){
   });
 }
 $('tableBody').addEventListener('change',e=>{if(isWaterfall(p))return editWaterfallCell(e.target);if(categoryScatter(p)&&e.target.dataset.key)return editScatterValue(e.target);if(isViolin(p))return editViolinCell(e.target);if(stackGrid(p))return editStackCell(e.target);const {i,key,object}=e.target.dataset;if(i===undefined)return;
+if(key==='_barSide')return setBarSides([+i],e.target.value);
 if(isMosaic(p)){
   if(key&&!change(()=>editMosaicValue(p.rows[i],key,e.target,'secondary')))table();
   return;
@@ -7179,7 +7238,8 @@ if(key&&key===smoothTimeAxis(p)){
     const row=p.rows[i];
     row[key]=raw?parseSmoothTime(raw).label:null;
     delete row._smoothTime;
-    (p.evidence??=[])[i]={role:'transcribed',source:'manual_edit'};
+    if(hasLineBars(p)&&seriesLineError(p,identity(row)))moveLineBarX(p,+i);
+    else (p.evidence??=[])[i]={role:'transcribed',source:'manual_edit'};
     refreshSmoothTime(p);
   }))table();
   return;
@@ -7198,7 +7258,7 @@ if(isHistogramStack(p)){
     e.target.value=identity(p.rows[i]);toast('该分箱和系列已有记录');return;
   }
 }
-if(isLine(p)&&bandFields.includes(key)&&seriesBand(p,identity(p.rows[i])))return editBandCell(+i,key,e.target.value,scale);
+if(isLine(p)&&(bandFields.includes(key)||key==='x'&&hasLineBars(p)&&!lineCategoryAxis(p))&&seriesLineError(p,identity(p.rows[i])))return editBandCell(+i,key,e.target.value,scale);
 if(discreteSmooth(p)&&key===otherAxis(discreteSmooth(p))){editSmoothValue(+i,key,e.target.value,scale);return;}
 if(isRadar(p)&&(object||key==='value')){editRadarCell(+i,key,object,e.target,scale);return;}
 if(isPercentStack(p)&&['value','start','end'].includes(key)){editPercentStackCell(+i,key,e.target);return;}
@@ -7226,12 +7286,12 @@ if(isLine(p)&&lineCategoryAxis(p)&&object==='category'&&row[ref]!==e.target.valu
   evidence.role='transcribed';evidence.source='manual_edit';
 }
 row[ref]=e.target.value;row[field]=object==='series'?seriesName(p,e.target.value):categoryName(p,e.target.value);
-if(object==='series'&&hasBands(p))syncBandRow(+i);
+if(object==='series'&&hasLineErrors(p))syncBandRow(+i);
 if(hasSeriesAxes(p)&&object==='series'&&previousAxis!==measurementAxis(p,identity(row)))
   remeasureSeriesY(+i,measurementAxis(p,identity(row)));
 if(restoreDirectPercent&&!extendedStack(p))updatePercentStackValue(p,row,p.evidence?.[i]);
 if(smoothTimeAxis(p))refreshSmoothTime(p);
-return;}const raw=e.target.value;const numeric=!(key==='category'||key==='series'||key===categoryField(p)&&categorical());if(raw===''&&['lower','upper','start','end','stack_order','path_order'].includes(key))delete p.rows[i][key];else p.rows[i][key]=numeric?(raw===''?null:Number(raw)):raw;if(isStack(p)){const r=p.rows[i];if(['start','end'].includes(key)&&Number.isFinite(r.start)&&Number.isFinite(r.end))r.value=decimalDifference(r.end,r.start);else if(key==='value'&&Number.isFinite(r.start)&&Number.isFinite(r.value))r.end=r.start+r.value;}p.evidence??=[];p.evidence[i]??={};p.evidence[i].role='transcribed';p.evidence[i].source='manual_edit';delete p.evidence[i].pixel;if(seriesBand(p,identity(p.rows[i]))){delete p.evidence[i].xPixel;delete p.evidence[i].fixedX;}delete p.evidence[i].startPixel;delete p.evidence[i].lowerPixel;delete p.evidence[i].upperPixel;});
+return;}const raw=e.target.value;const numeric=!(key==='category'||key==='series'||key===categoryField(p)&&categorical());if(raw===''&&['lower','upper','start','end','stack_order','path_order'].includes(key))delete p.rows[i][key];else p.rows[i][key]=numeric?(raw===''?null:Number(raw)):raw;if(isStack(p)){const r=p.rows[i];if(['start','end'].includes(key)&&Number.isFinite(r.start)&&Number.isFinite(r.end))r.value=decimalDifference(r.end,r.start);else if(key==='value'&&Number.isFinite(r.start)&&Number.isFinite(r.value))r.end=r.start+r.value;}p.evidence??=[];p.evidence[i]??={};p.evidence[i].role='transcribed';p.evidence[i].source='manual_edit';delete p.evidence[i].pixel;if(seriesLineError(p,identity(p.rows[i]))){delete p.evidence[i].xPixel;delete p.evidence[i].fixedX;}delete p.evidence[i].startPixel;delete p.evidence[i].lowerPixel;delete p.evidence[i].upperPixel;});
 if(!applied&&(hasSeriesAxes(p)||categoryScatter(p)))table();});
 for(const key of ['title','xTitle','yTitle','notes','heatmapTitle'])$(key).addEventListener('change',()=>change(()=>p[key]=$(key).value,{form:true}));
 $('scatterOrientation').onchange=()=>{
@@ -7460,7 +7520,7 @@ $('addRow').onclick=()=>{if(isWaterfall(p))return;if(isViolin(p))return change((
   change(()=>addAreaRow({...(nominal?{}:{x:null}),y:null,baseline:null},{role:'transcribed',source:'manual_entry'}));
   document.querySelector(`[data-i="${selected}"][data-key="${nominal?'y':'x'}"]`)?.focus();
   return;
-}if(isStat(p)){change(()=>{const a=assist(),c=isBox(p)&&a.category&&targetIndex(a)<0?p.categoryObjects.find(c=>c.key===a.category):addObject(p,'category',nextCategory());p.rows.push({...isPie(p)?{category:c.name,value:null}:emptyBox(c.name),_categoryKey:c.key,_seriesKey:a.series,series:seriesName(p,a.series)});p.evidence??=[];p.evidence.push({role:'transcribed',source:'manual_entry'});selected=p.rows.length-1;a.category=c.key;selectedHandle=isBox(p)?boxHandle('lower'):'pixel';},{form:true});return;}if(lineCategoryAxis(p)&&!assist().category){toast('请先填写并选择当前类别');return;}if(categorical()&&(assist().sequence!=='manual'||isPercentStack(p))&&targetIndex(assist())>=0){toast(isPercentStack(p)?'当前目标已有记录，可直接编辑该行':'当前目标已标注，请选择其他目标或切换手动模式');return;}change(()=>{const row=bar()?{category:categoryName(p,assist().category)||(hasBarPositions(p)?UNNAMED_CATEGORY:'A'),value:0,series:seriesName(p,assist().series),_categoryKey:assist().category,_seriesKey:assist().series}:{x:categorical()&&categoryField(p)==='x'?categoryName(p,assist().category):0,y:lineCategoryAxis(p)==='y'?categoryName(p,assist().category):0,series:seriesName(p,assist().series),_seriesKey:assist().series,...(categorical()?{_categoryKey:assist().category}:{})};if(isPercentStack(p)){row.value=null;clearStackSkip(assist());pendingStart=null;}else if(isStack(p)){row.start=0;row.end=0;clearStackSkip(assist());}if(isLine(p))appendLinePathRank(p,row);p.rows.push(row);p.evidence??=[];p.evidence.push({role:$('role').value,source:'manual_entry'});selected=p.rows.length-1;selectedHandle='pixel';if(categorical()&&assist().sequence!=='manual'&&!isPercentStack(p))nextTarget();});const field=document.querySelector('[data-i="'+selected+'"][data-key="'+(bar()?'value':lineCategoryAxis(p)==='y'?'x':'y')+'"]');field?.focus();field?.select();};
+}if(isStat(p)){change(()=>{const a=assist(),c=isBox(p)&&a.category&&targetIndex(a)<0?p.categoryObjects.find(c=>c.key===a.category):addObject(p,'category',nextCategory());p.rows.push({...isPie(p)?{category:c.name,value:null}:emptyBox(c.name),_categoryKey:c.key,_seriesKey:a.series,series:seriesName(p,a.series)});p.evidence??=[];p.evidence.push({role:'transcribed',source:'manual_entry'});selected=p.rows.length-1;a.category=c.key;selectedHandle=isBox(p)?boxHandle('lower'):'pixel';},{form:true});return;}if(lineCategoryAxis(p)&&!assist().category){toast('请先填写并选择当前类别');return;}if(categorical()&&(assist().sequence!=='manual'||isPercentStack(p))&&targetIndex(assist())>=0){toast(isPercentStack(p)?'当前目标已有记录，可直接编辑该行':'当前目标已标注，请选择其他目标或切换手动模式');return;}change(()=>{const row=bar()?{category:categoryName(p,assist().category)||(hasBarPositions(p)?UNNAMED_CATEGORY:'A'),value:0,series:seriesName(p,assist().series),_categoryKey:assist().category,_seriesKey:assist().series}:{x:categorical()&&categoryField(p)==='x'?categoryName(p,assist().category):0,y:lineCategoryAxis(p)==='y'?categoryName(p,assist().category):0,series:seriesName(p,assist().series),_seriesKey:assist().series,...(categorical()?{_categoryKey:assist().category}:{})};if(isPercentStack(p)){row.value=null;clearStackSkip(assist());pendingStart=null;}else if(isStack(p)){row.start=0;row.end=0;clearStackSkip(assist());}if(isLine(p))appendLinePathRank(p,row);p.rows.push(row);p.evidence??=[];p.evidence.push({role:$('role').value,source:'manual_entry'});selected=p.rows.length-1;selectedHandle='pixel';if(categorical()&&assist().sequence!=='manual'&&!isPercentStack(p)&&(!hasLineBars(p)||linePointDone(p,row)))nextTarget();});const field=document.querySelector('[data-i="'+selected+'"][data-key="'+(bar()?'value':lineCategoryAxis(p)==='y'?'x':'y')+'"]');field?.focus();field?.select();};
 $('deleteRow').onclick=()=>{if(isMultiRingPie(p))return;if(isMosaic(p)){deleteMosaicRow();return;}if(selected<0)return;change(()=>{const row=p.rows[selected];p.rows.splice(selected,1);p.evidence?.splice(selected,1);if(isRadar(p))recalculateRadar(p,categoryIdentity(row));if(isPercentStack(p))pendingStart=null;if(smoothTimeAxis(p))refreshSmoothTime(p);selected=-1;},{form:isPie(p)});};
 for(const button of document.querySelectorAll('button[data-history-scope][data-history-action]')){
   button.onclick=()=>{
@@ -7471,7 +7531,7 @@ for(const button of document.querySelectorAll('button[data-history-scope][data-h
 }
 const canvasWrap=$('canvasWrap');
 const arrowOffsets={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1]};
-const calibrationTools=new Set(['violin-first','violin-last','violin-adjust','violin-group','violin-series','calibrate','anchor','lock-x','radar-center','radar-anchor','radar-tick1',
+const calibrationTools=new Set(['violin-first','violin-last','violin-adjust','violin-group','violin-series','calibrate','anchor','anchor-run','lock-x','radar-center','radar-anchor','radar-tick1',
   'radar-tick2','heatmap-corners','heatmap-boundary','heatmap-color']);
 function canvasHistoryScope(){
   if(tool==='bubble-size')return 'size';
@@ -7485,7 +7545,7 @@ function shortcutScope(target){
   if(target.closest('#bubbleReferences,#bubbleBounds,[data-history-scope="size"]'))return 'size';
   if(target.closest('#axisFields,#calibrationPanel,#violinCalibration,#smoothAnchorList,[data-history-scope="calibration"],'+
     '#radarControls button:not(#radarRetake):not(#radarStackControls button),#radarControls input,#radarCenterMode,#radarScaleType,'+
-    '#heatmapCorners,#heatmapBoundary,#heatmapClearGrid,#heatmapColorPoint,#heatmapColorPoints,#pickX,#pickCategory'))
+    '#heatmapCorners,#heatmapBoundary,#heatmapClearGrid,#heatmapColorPoint,#heatmapColorPoints,#pickX,#pickCategory,#pickCategories'))
     return 'calibration';
   if(target.closest('[data-history-scope="data"]'))return 'data';
   if(target.closest('#canvasWrap,.canvas-toolbar'))return 'canvas';
@@ -7604,12 +7664,13 @@ function selectAdjacentRecord(step){
 function nudgeSelectedPoint(key,step){
   if(isMosaic(p))return nudgeMosaicPoint(key,step);
   const point=p.evidence?.[selected]?.[selectedHandle];
-  if(!image||!point||isHeatmap(p)||extendedStack(p)||((isBox(p)||isArea(p)||isHistogram(p))&&tool!=='select'))return false;
+  if(!image||!point||!visibleLinePoint(selected)||isHeatmap(p)||extendedStack(p)||((isBox(p)||isArea(p)||isHistogram(p))&&tool!=='select'))return false;
   const [dy,dx]=arrowOffsets[key],next={x:point.x+dx*step,y:point.y+dy*step};
   change(()=>editHandle(selected,selectedHandle,constrainDrag(next,selected,selectedHandle)));
   return true;
 }
 function cancelMeasurement(){
+  if(tool==='anchor-run'){setTool('point');return true;}
   if(drag){
     const {before,edited}=drag;
     drag=null;dragOrigin=null;
@@ -7683,7 +7744,8 @@ document.addEventListener('keydown',e=>{
   }else if(arrow&&inCanvas&&(e.ctrlKey||e.altKey||e.shiftKey)&&!e.metaKey){
     handled=nudgeSelectedPoint(e.key,e.altKey?0.1:e.shiftKey?10:1);
   }else if(!e.altKey&&!e.ctrlKey&&!e.metaKey){
-    if(arrow&&(inCanvas||inRecords)){
+    if((inCanvas||inRecords)&&lineBarShortcut(e))handled=true;
+    else if(arrow&&(inCanvas||inRecords)){
       if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
         const step=e.key==='ArrowLeft'?-1:1;
         handled=isViolin(p)&&tool==='point'?cycleMeasurementControl('activeCategory',step):selectAdjacentRecord(step);
@@ -7754,7 +7816,9 @@ function renderQueueList(){
   }
   $('queue').innerHTML=buttons.join('');
   $('queueFilters').hidden=!items.length;
-  $('queueSummary').textContent=`${projectName()} · ${items.length} 张图 / ${reviewed} 张已核对`;
+  const current=items.findIndex(q=>q.id===activeId)+1;
+  const progress=current?`当前 ${current}/${items.length} · `:'';
+  $('queueSummary').textContent=`${projectName()} · ${progress}${items.length} 张图 / ${reviewed} 张已核对`;
   const filtering=!!query||filter!=='all';
   $('queueReset').disabled=!filtering;
   $('queueMatches').hidden=!filtering;
@@ -7825,7 +7889,7 @@ $('queue').onkeydown=e=>{
 };
 function downloadBlob(name,blob){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 function tableFiles(spec,stem){
-  return globalThis.VegaLiteTableExport.exportTables(bandGT(spec)?bandTableSpec(spec):waterfallGT(spec)?waterfallTableSpec(spec):forestGT(spec)?forestTableSpec(spec):spec).flatMap(t=>[
+  return globalThis.VegaLiteTableExport.exportTables(bandGT(spec)||lineBarGT(spec)?bandTableSpec(spec):waterfallGT(spec)?waterfallTableSpec(spec):forestGT(spec)?forestTableSpec(spec):spec).flatMap(t=>[
     {name:stem+'/'+t.id+'.md',text:t.markdown},{name:stem+'/'+t.id+'.csv',text:t.csv}
   ]);
 }
@@ -7862,7 +7926,7 @@ function exitFocus(){if(!focusMode)return;focusMode=false;document.body.classLis
 $('focusReview').onclick=()=>{exitFocus();requestAnimationFrame(()=>document.querySelector('.review').scrollIntoView({behavior:'smooth'}));};$('focusToggle').onclick=()=>focusMode?exitFocus():enterFocus();document.addEventListener('fullscreenchange',()=>{if(!document.fullscreenElement&&focusMode)exitFocus();});window.addEventListener('resize',()=>{if(focusMode)fit();});
 bindRecordSelection();bindViolinTools();bindRadarTools();bindSmoothTools();bindBubbleTools();bindForestTools();bindStackEntryTools();bindMosaicTools();if(typeof bindPrecisionVisualTools==='function')bindPrecisionVisualTools();if(typeof bindAiPreannotationTools==='function')bindAiPreannotationTools();
 bindWaterfallTools();
-$('bandSeries').onchange=event=>toggleBand(Number(event.target.dataset.bandSeries),event.target.checked);
+bindLineErrorControls();
 window.addEventListener('error',e=>toast(e.message));syncForm();table();render();restoreDraft();
 // Read-only diagnostic snapshot for reproducible browser checks.
 window.chartStudio={snapshot:()=>clone({projects,currentProjectId,queue,focusMode,project:storedProject(p),selected,tool,selectedHandle,pendingStart,heatmapCapture,percentStackHeightCapture,projectionInfo,renderOk,lastSpec,imageSize:image?{width:image.width,height:image.height}:null}),get bundle(){return bundle();}};

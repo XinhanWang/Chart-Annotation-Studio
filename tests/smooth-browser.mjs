@@ -69,9 +69,17 @@ const task=async()=>{
     const categories=project().categoryObjects,series=project().series;
     $('smoothFreePhase').click();
     check($('smoothFreePhase').getAttribute('aria-pressed')==='false',axis+' cannot bypass fixed calibration');
+    $('pickCategories').click();
     for(const [i,pixel] of [100,200,380].entries()){
-      change($('activeCategory'),categories[i].key);$('pickCategory').click();at(pixel,145);
+      check(snap().tool==='anchor-run'&&$('activeCategory').value===categories[i].key,axis+' advances tick '+i);
+      at(pixel,145);
     }
+    check(snap().tool==='point'&&!project().rows.length,axis+' resumes point capture without adding data');
+    $('undoCalibration').click();
+    check(snap().tool==='anchor-run'&&$('activeCategory').value===categories[2].key&&
+      !Number.isFinite(project().categoryObjects[2].curvePixel),axis+' undo restores last tick target');
+    $('redoCalibration').click();
+    check(snap().tool==='point',axis+' redo completes calibration');
     check(project().categoryObjects.map(c=>c.curvePosition).join()==='0,1,2.8',axis+' retains actual relative category distances');
     check(project().assist.category===categories[0].key,axis+' selects the first pending fixed target after calibration');
     clickTool('point');
