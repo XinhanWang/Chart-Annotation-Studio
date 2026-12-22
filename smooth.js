@@ -9,7 +9,7 @@ const smoothTargetSkipped=(p,target)=>!!p.smoothSkipped?.[smoothTargetKey(target
 function smoothFixedDone(p,target){
   const axis=otherAxis(lineCategoryAxis(p));
   return smoothTargetSkipped(p,target)||p.rows.some(row=>row._categoryKey===target.category&&
-    identity(row)===target.series&&finite(row[axis]));
+    identity(row)===target.series&&finite(row[axis])&&(!seriesBand(p,target.series)||finite(row.lower)&&finite(row.upper)));
 }
 const DAY_MS=86400000;
 const TIME_UNITS=[365*DAY_MS,30*DAY_MS,DAY_MS,60000,1000,1];
@@ -221,7 +221,8 @@ function makeSmoothSpec(p,observation){
     (time?time.get(a).time-time.get(b).time:smoothRowPosition(p,a,positions)-smoothRowPosition(p,b,positions))):p.rows;
   const ordered=seriesAxisOrder(p,samples),right=hasSeriesAxes(p)?new Set():null;
   const outputRanks=right?new Map(unique(ordered.map(identity)).map((key,i)=>[key,i])):seriesRank;
-  const positioned=axis&&needsSmoothPositionIDs(axis,categories,positions,ordered);
+  const positioned=axis&&(needsSmoothPositionIDs(axis,categories,positions,ordered)||
+    hasBands(p)&&categories.some(category=>category.name===UNNAMED_CATEGORY));
   const rows=ordered.map(row=>{
     const out={x:row.x,y:row.y};
     if(time)out[temporal]=time.get(row).label;
@@ -636,7 +637,7 @@ function recordDiscreteSmoothPoint(raw,target,axis){
       (p.evidence??=[])[index]=evidence;
       selected=index;selectedHandle='pixel';
     }
-    nextTarget();
+    if(!seriesBand(p,target.series))nextTarget();
   });
 }
 function addManualSmoothRow(){
@@ -688,6 +689,7 @@ function editSmoothTarget(index,object,key){
     applySmoothSamplePositions(projectSmoothSamplePositions(p,p.rows.map(entry=>entry===row?draft:entry)));
     const beforeAxis=measurementAxis(p,identity(row));
     Object.assign(row,draft);
+    if(object==='series'&&hasBands(p))syncBandRow(index);
     if(object==='series'&&hasSeriesAxes(p)&&beforeAxis!==measurementAxis(p,identity(row)))
       remeasureSeriesY(index,measurementAxis(p,identity(row)));
     if(object==='category'&&p.evidence?.[index]?.pixel)delete p.evidence[index].pixel;
