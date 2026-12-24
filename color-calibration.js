@@ -113,3 +113,18 @@ function matchColorRamp(ramp,sample,percent=false){
   const estimate=quantizeMeasurement(match.value,{percent,computed:true});
   return {match,distance,estimate,warning,...(!warning?{value:estimate}:{})};
 }
+
+function continuousColorSettings(project){
+  return isBubble(project)?project.bubble.color:project.barColor;
+}
+function continuousColorEncoding(settings){
+  const {title,type}=settings,def={field:'color',type:'quantitative'};
+  if(Array.isArray(title)?title.some(part=>part.trim()):typeof title==='string'&&title.trim())def.title=copy(title);
+  if(type==='log')def.scale={type:'log'};
+  return def;
+}
+function readColorSample(project,sample){
+  if(!sample||sample.problem)return {warning:sample?.problem??'请取色或手填颜色数值'};
+  try{return matchColorRamp(continuousColorSettings(project).calibration.ramp,sample,percentLabels(project,'color'));}
+  catch(error){return {warning:error.message};}
+}

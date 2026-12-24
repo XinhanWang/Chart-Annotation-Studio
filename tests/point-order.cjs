@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const app=fs.readFileSync(path.join(__dirname,'../studio.js'),'utf8');
+const app=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8').split('<script type="module">')[1];
 const ctx=vm.createContext({console,structuredClone});
 vm.runInContext(app.slice(0,app.indexOf("let p=defaultProject('scatter_1')"))+';globalThis.test={defaultProject,makeSpec,importSpec,ensureIdentities};',ctx);
 const {defaultProject,makeSpec,importSpec,ensureIdentities}=ctx.test,plain=x=>JSON.parse(JSON.stringify(x));

@@ -84,13 +84,35 @@ async function assertPreview(gt){
       assert.equal(paths.length,new Set(expected.map(r=>r.series)).size);
     }
     assert.equal(warnings.length,0,warnings.join('\n'));
-    assert.match(await view.toSVG(),/<path[^>]+aria-roledescription="area mark"/);
+    const svg=await view.toSVG();
+    assert.match(svg,/<path[^>]+aria-roledescription="area mark"/);
+    if(gt.mark.interpolate==='monotone'){
+      assert.match(svg,/<path[^>]+aria-roledescription="area mark"[^>]+d="M[^"]*C/);
+      assert.doesNotMatch(svg,/NaN|Infinity/);
+    }
   }finally{view.finalize();}
 }
 
 for(const [name,kind] of [
   ['Single-series','area_1'],['Multi-series','area_n'],['Stacked','area_stack']
 ]){
+  const numeric=sample(name);
+  // The original stacked sample has just two positions, which define a straight segment.
+  if(kind==='area_stack')numeric.data.values.push(
+    {x:2,y:14,baseline:11,series:'S1',stack_order:0},
+    {x:2,y:19,baseline:14,series:'S2',stack_order:1});
+  for(const source of [numeric,nominalSamples[name]]){
+    test(name+' smooth area '+source.encoding.x.type+' preserves observations and renders curved bounds',async()=>{
+      const gt={...source,mark:{type:'area',interpolate:'monotone'}};
+      const p=importSpec(gt);
+      assert.equal(p.kind,kind.replace('area_','area_smooth_'));
+      assert.deepEqual(plain(makeSpec(p)),gt);
+      await assertPreview(gt);
+      p.kind=kind;
+      assert.deepEqual(plain(makeSpec(p)),source);
+      assert.throws(()=>importSpec({...gt,mark:{type:'area',interpolate:'step'}}));
+    });
+  }
   test(name+' sample round trips exactly and renders both actual boundaries',async()=>{
     const gt=sample(name),project=importSpec(gt);
     assert.equal(project.kind,kind);

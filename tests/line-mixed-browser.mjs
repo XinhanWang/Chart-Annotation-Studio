@@ -22,10 +22,16 @@ const task=async(cases,fresh)=>{
   const tables=VegaLiteTableExport.exportTables(f.gt);ok(tables.length===1&&tables[0].markdown.includes('0.1234567890123')&&tables[0].csv.includes('0.1234567890123'),'Markdown and CSV retain exact scientific values');
   await load('specInput',f.gt);await wait(()=>state().renderOk&&JSON.stringify(state().lastSpec)===JSON.stringify(f.gt));ok(JSON.stringify(state().lastSpec)===JSON.stringify(f.gt),'actual UI GT import and round trip '+f.axis+', repeated='+f.repeated+', retreat='+f.retreat);
  }
- const point=(x,y)=>{const c=$('canvas'),b=c.getBoundingClientRect(),size=state().imageSize;c.dispatchEvent(new PointerEvent('pointerdown',{clientX:b.left+x*b.width/size.width,clientY:b.top+y*b.height/size.height,bubbles:true,pointerId:1}));c.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:1}));};
+ const point=(x,y,ctrlKey=false)=>{const c=$('canvas'),b=c.getBoundingClientRect(),size=state().imageSize;c.dispatchEvent(new PointerEvent('pointerdown',{ctrlKey,clientX:b.left+x*b.width/size.width,clientY:b.top+y*b.height/size.height,bubbles:true,pointerId:1}));c.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:1}));};
  for(const axis of ['x','y']){
   const p=structuredClone(fresh);p.rows=[{x:1.234567890123,y:20.123456789012,series:p.series[0].name,_seriesKey:p.series[0].key},{x:3.234567890123,y:40.123456789012,series:p.series[0].name,_seriesKey:p.series[0].key}];p.evidence=p.rows.map(()=>({role:'transcribed',source:'manual_entry'}));p.axes.x.calibrated=p.axes.y.calibrated=true;
   await load('projectInput',{format:'chart-studio-project',version:1,queue:[],activeId:null,current:{project:p,image,name:'mixed.png'}});await wait(()=>state().imageSize);const original=state().project;
+  document.querySelector('[data-tool="point"]').click();
+  point(200,200);point(201,201);
+  ok(state().project.rows.length===3,'ordinary click near a line point selects it');
+  point(201,201,true);
+  ok(state().project.rows.length===4&&Math.abs(state().project.evidence[2].pixel.x-200)<1e-6&&Math.abs(state().project.evidence[3].pixel.x-201)<1e-6,'Ctrl click forces a nearby line point without moving the original');
+  $('undo').click();$('undo').click();
   edit(axis+'Type','nominal');ok(state().project.rows.length===0,'new '+axis+' mode is independent');const numeric=axis==='x'?'y':'x';ok(!$('axisFields').querySelector('[data-axis="'+axis+'"]')&&!!$('axisFields').querySelector('[data-axis="'+numeric+'"]'),'only '+numeric+' calibration is required');
   for(const field of ['p1','p2','v1','v2']){const calibration=$('axisFields').querySelector('[data-axis="'+numeric+'"][data-field="'+field+'"]');calibration.value=String(p.axes[numeric][field]);calibration.dispatchEvent(new Event('change',{bubbles:true}));}ok(state().project.axes[numeric].calibrated,'new discrete mode has independently calibrated continuous axis');
   $('categories').value='A\nB\nA';$('applyCategoryNames').click();const categories=state().project.categoryObjects;ok(categories.length===3&&categories[0].key!==categories[2].key,'bulk duplicate labels retain separate positions');
@@ -34,6 +40,10 @@ const task=async(cases,fresh)=>{
   const measured=state().project;ok(measured.rows.length===2,'two actual mixed-axis measurements');ok(measured.evidence[0].pixel[axis]===measured.evidence[1].pixel[axis],'series share the original-pixel category anchor');
   for(let i=0;i<2;i++)ok(measured.rows[i][numeric]===measurement(measured.evidence[i].pixel[numeric],measured.axes[numeric]),'pixel measurement follows Precision V2');
   document.querySelector('[data-tool="select"]').click();$('canvas').dispatchEvent(new KeyboardEvent('keydown',{key:axis==='x'?'ArrowUp':'ArrowRight',ctrlKey:true,bubbles:true}));const nudged=state().project;ok(nudged.rows[1][numeric]!==measured.rows[1][numeric]&&nudged.evidence[1].pixel[axis]===measured.evidence[1].pixel[axis],'keyboard nudge changes only continuous coordinate');$('undo').click();ok(JSON.stringify(state().project.rows)===JSON.stringify(measured.rows),'undo restores exact measurements');
+  document.querySelector('[data-tool="point"]').click();
+  edit('activeCategory',categories[1].key);point(200,200,true);
+  ok(state().project.rows.length===3&&state().project.rows[2]._categoryKey===categories[1].key,'Ctrl click at a coincident position uses the selected category');
+  $('undo').click();
   const saved=state().project;edit(axis+'Type','quantitative');ok(JSON.stringify(state().project.rows)===JSON.stringify(original.rows)&&JSON.stringify(state().project.axes)===JSON.stringify(original.axes),'continuous mode restores typed values and calibration');edit(axis+'Type','nominal');ok(JSON.stringify(state().project.rows)===JSON.stringify(saved.rows)&&JSON.stringify(state().project.assist.categoryPixels)===JSON.stringify(saved.assist.categoryPixels),'discrete mode restores data and anchors');
   const backup=chartStudio.bundle;await load('projectInput',backup);ok(JSON.stringify(state().project.rows)===JSON.stringify(saved.rows)&&JSON.stringify(state().project.lineModes)===JSON.stringify(saved.lineModes),'project backup restores inactive modes');
  }

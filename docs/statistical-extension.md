@@ -7,6 +7,7 @@
 - Pie 使用 `category/value`、`arc` 和 `theta/color`，保留行顺序。顶层 `title` 是整张图表的标题。可选的 `theta.title` 表示实际指标名称及单位，例如「营业收入（万元）」；切换模式时保留该名称。百分比 GT 存储比例值，例如 `18%` 存为 `0.18`，通常使用 `theta.format: ".4~p"`。绝对数值保留原值并省略 `theta.format`。扇区排序字段、变换和环形样式留在 Compact GT 之外，表格直接使用 GT 的科学数值。
 - 导入优先使用有效百分比格式，包括 `.0%`、`.12~%` 和 `.N~p`，缺少格式时兼容 DG 的 `usermeta.semantic.options.value_mode`。历史默认 `Share (%)` 和 `Value` 作为占位名称省略。只有标题或数值范围的旧文件按原值导入。核实数据确为比例后，可选择「确认导入值是 0–1 比例」；如果源值本身是 0–100 百分数，可切换到百分比模式。比例确认后导出仍保留原来的比例值和行序。
 - `theta.format` 是两个平台的 Compact GT 字段。Vega-Lite 6.5.0 编译器可读取它，严格 Schema 会拒绝此字段。Studio 的渲染副本把格式放到 `tooltip.format`，保留原数据和扇区角度。角度测量继续使用百分比模式。
+- 多系列箱线图 `boxplot_v_n` 和 `boxplot_h_n` 在两张表中都增加 `series`。类别或系列重名时按需增加 `category_id` 或 `series_id`。顶层通过 `xOffset`（纵向）或 `yOffset`（横向）与 `color` 共享系列身份。每个类别与系列组合最多一条统计记录，可有多个离群点。空缺组合不补行，导出不使用 `transform`。
 - 箱线图保持 `rule → bar → tick → point`。主 `data.values` 使用 `category/lower/q1/median/q3/upper`，`point.data.values` 使用独立的 `category/value` 离群点表。无离群点时 `point.data.values` 为 `[]`。`table_export` 将两张表分别导出为 Markdown 和 CSV，沿用 GT 原值与字段顺序。
 - 纵向使用 `y/y2`，横向使用 `x/x2`。仅 `rule` 的主数值通道记录原图已有的轴标题和单位，以及所需的数值轴格式。`bar`、`tick`、`point` 的主数值通道只声明 `field` 和 `type: "quantitative"`，`x2/y2` 只声明 `field`。
 - 原图数值刻度带 `%` 时使用 `rule` 层的 `axis.format`，新标注默认 `.4~p`，高精度刻度使用 `.N~p`。仅轴标题含 `(%)` 时，数值按普通刻度原样导出，省略 `axis.format`。历史 `.0%` 和 `.12~%` 可正常导入，重复的同一格式在导出时合并至 `rule`，冲突格式在导入时提示复核。格式迁移保留已有比例值和表格行序。

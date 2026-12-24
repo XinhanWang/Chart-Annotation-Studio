@@ -7,7 +7,7 @@ const scripts=[...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(m=>m[
 const ctx=vm.createContext({console,performance,structuredClone,setTimeout,clearTimeout});
 for(const token of ['.vega={}', '.vegaLite={}'])vm.runInContext(scripts.find(s=>s.includes(token)),ctx);
 vm.runInContext(html.split('<script type="module">')[1].split('const $=id=>')[0]+
-  'globalThis.api={defaultProject,makeSpec,importSpec,renderSpec,validate};',ctx);
+  'globalThis.api={defaultProject,makeSpec,importSpec,renderSpec,validate,forestTableSpec};',ctx);
 const {api,vega,vegaLite}=ctx;
 const {exportTables}=require('../vendor/vega-lite-table-export.js');
 const clone=value=>JSON.parse(JSON.stringify(value));
@@ -132,3 +132,94 @@ test('an early missing series does not reverse observed series order within a ca
   assert(paired[0]._y<2&&paired[1]._y>2);
   assert.deepEqual(clone(api.makeSpec(api.importSpec(gt))),gt);
 });
+
+function verticalFixture(name){
+  const gt=fixture(name);
+  const {x,y,yOffset,...other}=gt.encoding;
+  gt.encoding={x:y,y:x,...(yOffset?{xOffset:yOffset}:{}),...other};
+  for(const layer of gt.layer)if(layer.encoding?.x){
+    const {x,x2}=layer.encoding;
+    layer.encoding={y:x,...(x2?{y2:x2}:{})};
+  }
+  return gt;
+}
+for(const [name,kind] of Object.entries({ordinary:'forest_v_1',pooled:'forest_v_pooled',
+  grouped:'forest_v_grouped','multi-series':'forest_v_n','identity-percent':'forest_v_1'})){
+  test(kind+' '+name+' vertical GT, preview, import and table export',async()=>{
+    const gt=verticalFixture(name),p=api.importSpec(gt);
+    assert.equal(p.kind,kind);
+    assert.equal(p.xType,'nominal');
+    assert.equal(p.yType,'quantitative');
+    assert.deepEqual(clone(api.makeSpec(p)),gt);
+    const [table]=exportTables(gt);
+    assert.equal(table.rows.length,gt.data.values.length);
+    assert.match(table.markdown,/lower/);
+    const preview=api.renderSpec(gt,p);
+    const intervals=preview.layer.find(l=>l.encoding.y2);
+    assert.equal(intervals.encoding.x.scale.reverse,false);
+    assert.equal(intervals.encoding.y.field,'_lower');
+    assert.equal(intervals.encoding.y2.field,'_upper');
+    if(name==='multi-series'){
+      const marks=preview.layer.filter(l=>l.mark.shape?.startsWith('triangle-'));
+      assert.deepEqual(clone(marks.map(l=>l.mark.shape)),['triangle-up','triangle-down']);
+      const positions=intervals.data.values.map(row=>row._y);
+      assert.ok(positions[0]<positions[1]);
+    }
+    if(name==='pooled'||name==='grouped'){
+      const diamond=preview.layer.find(l=>l.mark.type==='line');
+      assert.equal(diamond.encoding.y.field,'_x');
+      assert.equal(diamond.encoding.x.field,'_y');
+    }
+    if(name==='identity-percent'){
+      assert.equal(intervals.encoding.y.axis.format,'.1%');
+      assert.equal(p.rows[0].value,25);
+    }
+    for(const spec of [gt,preview]){
+      const view=new vega.View(vega.parse(vegaLite.compile(clone(spec)).spec),{renderer:'none'});
+      try{
+        const svg=await view.toSVG();
+        // Native Vega-Lite describes absent weights as NaN in errorbar aria labels.
+        assert.doesNotMatch(spec===gt?svg.replace(/aria-label="[^"]*"/g,label=>label.replace('weight: NaN','')):svg,/NaN|Infinity/);
+        assert.match(svg,/role-mark/);
+      }finally{view.finalize();}
+    }
+    assert.deepEqual(gt,verticalFixture(name));
+  });
+}
+
+test('vertical percentage references, custom domain, extra values and table headings',async()=>{
+  const gt=verticalFixture('identity-percent');
+  gt.layer[2].encoding.y.datum=.3141592653589793;
+  gt.encoding.y.scale.domain[1]=.6500000000000001;
+  gt.data.values[1].extra_value='12 mg';
+  gt.layer.push({mark:{type:'text'},encoding:{text:{field:'extra_value',type:'nominal',title:'Dose'}}});
+  const p=api.importSpec(gt),out=clone(api.makeSpec(p));
+  assert.deepEqual(out,gt);
+  const [table]=exportTables(api.forestTableSpec(out));
+  for(const text of [table.csv,table.markdown]){
+    assert.match(text,/Dose/);
+    assert.match(text,/12 mg/);
+  }
+  const spec=api.renderSpec(out,p);
+  const view=new vega.View(vega.parse(vegaLite.compile(spec).spec),{renderer:'none'});
+  try{assert.match(await view.toSVG(),/12 mg/);}finally{view.finalize();}
+});
+
+for(const name of ['multi-series','vertical-multi-series']){
+  test(name+' omits marked rows but exports actual zeros',()=>{
+    const gt=fixture(name);
+    delete gt.encoding[name==='multi-series'?'x':'y'].scale;
+    Object.assign(gt.data.values[0],{value:0,lower:0,upper:0});
+    const p=api.importSpec(gt);
+    for(const row of p.rows.slice(1))row._forestAbsent=true;
+    const out=clone(api.makeSpec(p));
+    assert.deepEqual(out.data.values,[gt.data.values[0]]);
+    const [table]=exportTables(api.forestTableSpec(out));
+    for(const text of [table.csv,table.markdown]){
+      assert.match(text,/Model A/);
+      assert.doesNotMatch(text,/Model B|Factor B|Factor C|_forestAbsent/);
+    }
+    p.rows[0]._forestAbsent=true;
+    assert.throws(()=>api.makeSpec(p),/至少需要一行/);
+  });
+}

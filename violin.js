@@ -156,7 +156,7 @@ function makeViolinSpec(p,observation){
     }
   }
   const scale={};
-  if(axis.type==='log')scale.type='log';
+  if(axis.type==='log')Object.assign(scale,logScale(axis));
   if(axisScreenReversed(axis,v))scale.reverse=true;
   if(p[w+'Title'])cats.def.title=p[w+'Title'];
   if(p.violin.legendTitle)series.def.title=p.violin.legendTitle;
@@ -194,6 +194,7 @@ function importViolinSpec(spec){
   const p=defaultProject(grouped?'violin_n':series.length>1?'violin_split':'violin_1');
   p.title=spec.title??'';p[v+'Title']=enc[v].title??'';p[w+'Title']=(facet.row??facet.column).title??'';
   p.violin.horizontal=h;p.legend=!!color&&enc.color.legend!==null;p.violin.legendTitle=enc.color?.title??'';
+  restoreLogBase(p.axes[v],enc[v].scale);
   p.axes[v].type=enc[v].scale?.type??'linear';p.axes[v].reverse=!!enc[v].scale?.reverse;
   setObjectNames(p,'category',ids.map(id=>rows.find(r=>r[cat]===id).category));
   if(color){
@@ -240,6 +241,7 @@ function violinPreview(gt,p){
   const v=h?'x':'y';
   (out.facet??area.encoding)[h?'row':'column'].title??=null;
   area.encoding[v].title??=null;
+  previewLogBase(area.encoding[v].scale);
   if(unit.layer){
     area.mark.opacity=.68;
     for(const layer of unit.layer.slice(1)){

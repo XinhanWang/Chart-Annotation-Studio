@@ -1639,7 +1639,7 @@ function aiImportForest(proj, raw, geom, warnings) {
       const v = aiParseNumber(ref?.value);
       const pt = geom.toPoint(ref?.px);
       if (v.hasValue) return { value: v.value, ...(pt ? { pixel: pt } : {}) };
-      if (pt && proj.axes.x?.calibrated) return { value: measureProjectAxis(proj, 'x', pt.x), pixel: pt };
+      if (pt && proj.axes[valueAxis(proj)]?.calibrated) return { value: forestPointValue(proj,pt), pixel: pt };
       return null;
     }).filter(Boolean);
   }
@@ -1655,7 +1655,7 @@ function aiImportForest(proj, raw, geom, warnings) {
     if (wP.hasValue) row.weight = wP.value;
     if (item.lower_clipped === true) row.lower_clipped = true;
     if (item.upper_clipped === true) row.upper_clipped = true;
-    if (proj.kind === 'forest_n' || present(item.series)) {
+    if (forestVariant(proj.kind) === 'forest_n' || present(item.series)) {
       const ser = aiResolveSeries(proj, item);
       if (ser) { row.series = ser.name; row._seriesKey = ser.key; }
     }
@@ -1667,9 +1667,11 @@ function aiImportForest(proj, raw, geom, warnings) {
       } else {
         const pt = geom.toPoint(item[pxKey]);
         if (pt) {
+          const categoryAxis=otherAxis(valueAxis(proj));
+          if(ev.pixel)pt[categoryAxis]=ev.pixel[categoryAxis];
           ev[handle] = pt;
           anyPx = true;
-          if (proj.axes.x?.calibrated) row[f] = measureProjectAxis(proj, 'x', pt.x);
+          if (proj.axes[valueAxis(proj)]?.calibrated) row[f] = forestPointValue(proj,pt);
         }
       }
     }

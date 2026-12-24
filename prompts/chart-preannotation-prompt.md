@@ -37,7 +37,7 @@ Chart-Annotation-Studio **仅支持单面板（single-panel）二维科学图表
 - **散点图**：`scatter_1`、`scatter_n`（双连续数值轴，支持 `dual_y: true`）；**离散散点图**：`scatter_category_1`（单系列离散散点图）、`scatter_category_n`（多系列离散散点图）。**若其中一轴为离散类别轴**（如分组蜂群/抖动散点图），必须选择 `scatter_category_1` 或 `scatter_category_n`，将对应轴类型设为 `"x_type": "nominal"`（或 `"y_type": "nominal"`），只校准另一条数值轴，在 `categories` 中按从左到右（或从上到下）列出所有类别，并在 `data` 中直接写入类别名称字符串（如 `"x": "NC"`），**严禁**使用 `scatter_1`/`scatter_n` 并用 `1, 2, 3` 数字编码代替类别！
 - **瀑布图**：`barv_waterfall_1`（纵向普通瀑布图）、`barh_waterfall_1`（横向普通瀑布图）、`barv_waterfall_stack`（纵向堆叠瀑布图）、`barh_waterfall_stack`（横向堆叠瀑布图）。每柱用 `role: "total" | "change"` 标识总量或变化柱（首尾默认 `total`，中间默认 `change`），按从左到右（纵向）或从上到下（横向）填写 `categories`，`data` 每项提供 `category`、`role`（以及堆叠瀑布的 `series`）与精确 `value` 或测量像素 `end_px`（可选 `start_px`）。
 - **气泡图**：`bubble_qq`（双数值轴）、`bubble_nq`（一离散一数值，支持横纵互换）、`bubble_nn`（双离散轴）、`bubble_n`（仅一条离散轴，支持横纵摆放）
-- **面积图**：`area_1`、`area_n`、`area_stack`
+- **面积图**：`area_1`、`area_n`、`area_stack`、`area_smooth_1`、`area_smooth_n`、`area_smooth_stack`
 - **直方图与曲线复合图**：`histogram_line`，共用连续数值 X、Y 轴，分箱与曲线采样点独立。
 - **直方图**：`histogram_v_1`、`histogram_h_1`、`histogram_v_n`、`histogram_h_n`、`histogram_v_stack`、`histogram_h_stack`
 - **热力图**：`heatmap_dd`（离散×离散，颜色为连续数值）、`heatmap_cc`（连续×连续）、`heatmap_dc`（横离散纵连续）、`heatmap_cd`（横连续纵离散）、`heatmap_binary`（双离散轴二元状态）、`heatmap_state`（双离散轴多状态）
@@ -45,7 +45,7 @@ Chart-Annotation-Studio **仅支持单面板（single-panel）二维科学图表
 - **小提琴图**：`violin_1`（普通）、`violin_split`（分裂）、`violin_n`（组内并排）。
 - **箱线图**：`boxplot_v`、`boxplot_h`
 - **雷达图与极坐标柱图**：`radar_1`、`radar_n`、`polar_bar_1`、`polar_bar_n`、`polar_bar_stack`
-- **森林图**：`forest_1`、`forest_pooled`、`forest_grouped`、`forest_n`
+- **森林图**：`forest_1`、`forest_pooled`、`forest_grouped`、`forest_n`、`forest_v_1`、`forest_v_pooled`、`forest_v_grouped`、`forest_v_n`
 - **马赛克图**：`mosaic_h`、`mosaic_v`
 
 ---
@@ -76,7 +76,7 @@ Chart-Annotation-Studio **仅支持单面板（single-panel）二维科学图表
 ### 4. 顺序与完整性规范
 - **类别顺序（`categories`）**：横轴类别严格从左到右；纵轴类别严格从上到下。若某柱位无文字标签，用 `"null"` 占位；重名类别保留重复项不合并。
 - **系列顺序（`series`）**：
-  - 纵向堆叠（`barv_stack*`、`area_stack`）：严格**从下到上**。
+  - 纵向堆叠（`barv_stack*`、`area_stack`、`area_smooth_stack`）：严格**从下到上**。
   - 横向堆叠（`barh_stack*`）：严格**从左到右**。
   - 其他多系列图：按图例顺序或首次可见顺序。
   - 单系列图且原图无图例时，设置 `"legend": false`。
@@ -154,7 +154,8 @@ Chart-Annotation-Studio **仅支持单面板（single-panel）二维科学图表
    - `bubble.color.mode` 为 `none`、`series` 或 `continuous`。离散系列用顶层 `series` 和数据行的 `series`，重名用零基 `series_index`。连续颜色优先填写原图明确数值 `color`；需要从原图采样时，提供 `bubble.color` 的 `bounds`（完整渐变色条内部的两角）、`anchors`（至少两个明确数值位置，如 `[{"px":[840,720],"value":1},{"px":[840,300],"value":10}]`）和各气泡的 `px`。比例尺 `type` 默认 `linear`，只有原图色标确认为对数时才填 `log`；标题含 log 字样不能作为判断依据。色标标题用 `bubble.color.title`。
    - 单类别轴手填示例：`{"kind":"bubble_n","x_type":null,"y_type":"nominal","bubble":{"mode":"manual","y_categories":["Gene A","Gene B"],"color":{"mode":"continuous","title":"Score"}},"data":[{"y":"Gene A","size":25,"color":1.8}]}`。
    - 相对面积模式只提供几何测量依据，省略真实大小 `size`。同时填写系列名称和索引时，两者须指向同一系列。
-5. **面积图**（`area_1`, `area_n`, `area_stack`）：
+5. **面积图**（`area_1`, `area_n`, `area_stack`）
+   - 边界为平滑曲线时，分别选择 `area_smooth_1`、`area_smooth_n`、`area_smooth_stack`，在峰谷和弯曲处补充采样。
    - `data` 每项：`{"series": "S1", "category": <仅离散X时>, "upper_px": [250, 320], "baseline_px": [250, 880]}`（印有数值时直接填 `y`/`baseline`）。
 6. **饼图 / 环形图**（`pie`, `pie_multi_ring`）：
    - 顶层加 `"pie": {"value_mode": "percent|absolute", "value_title": "", "donut": false, "center_px": [500, 500], "boundaries_px": [[500, 120], [820, 640], [180, 640]]}`（仅无数值标签时需 `center_px` 和顺时针 `boundaries_px`）。
@@ -181,7 +182,8 @@ Chart-Annotation-Studio **仅支持单面板（single-panel）二维科学图表
 10. **雷达图 / 极坐标柱图**（`radar_*`, `polar_bar_*`）：
     - 顶层加 `"radar": {"center_px": [500, 500], "center_zero": true, "tick1_px": [500, 500], "tick1_val": 0, "tick2_px": [500, 150], "tick2_val": 100, "domain": [0, 100], "anchor_px": [500, 150], "percent": false}`。
     - `data` 每项：`{"category": "A", "series": "S1", "px": [500, 260]}`（印有数值则填 `"value"`）。
-11. **森林图**（`forest_*`）：
+11. **森林图**（`forest_*`）
+    - 数值轴为 Y 时选择对应的 `forest_v_*` 子类，类别按从左到右排列，校准 Y 轴。中心、上下限与参考线均读取 Y 坐标。
     - 顶层加 `"forest": {"references": [{"value": 1, "px": [520, 500]}], "domain": [0.1, 10], "series_mark": "color", "offset": false}`。
     - `data` 每项：`{"category": "Study 1", "group": "Subgroup A", "role": "study", "px": [560, 220], "lower_px": [480, 220], "upper_px": [640, 220], "weight": <仅印有权重时>}`（若图右侧表格印有精确点估计与区间，直接填 `value`/`lower`/`upper`）。
 12. **马赛克图**（`mosaic_h`, `mosaic_v`）：

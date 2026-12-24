@@ -21,7 +21,7 @@ function detachRadarBoundaries(p,category){
   });
 }
 function radarDistance(point,center){return Math.hypot(point.x-center.x,point.y-center.y);}
-const radarLog=p=>!isPolarBar(p)&&p.radar.scaleType==='log';
+const radarLog=p=>p.radar.scaleType==='log';
 const radarReversed=axis=>(axis.v2>axis.v1)!==(axis.p2>axis.p1);
 function checkRadarLog(p){
   if(!radarLog(p))return;
@@ -38,10 +38,11 @@ function radarCalibration(p){
   if(!second||!r.centerZero&&!first||!finite(v1)||!finite(v2))throw Error('请取两个已知径向刻度并填写数值');
   const r1=r.centerZero?0:radarDistance(first,r.center),r2=radarDistance(second,r.center);
   if(Math.abs(r2-r1)<1)throw Error('两个刻度的径向距离须至少相差 1 个原图像素');
-  const axis={p1:r1,p2:r2,v1,v2,type:radarLog(p)?'log':'linear'};
+  const axis={p1:r1,p2:r2,v1,v2,...(radarLog(p)?logScale(r):{type:'linear'})};
   axisTransform(axis);
   if(isPolarBar(p)){
     if(radarReversed(axis))throw Error('径向刻度数值须由内到外递增');
+    if(radarLog(p))return axis;
     const zero=pixelToValue(0,axis);
     const tolerance=Math.abs((v2-v1)/(r2-r1)); // One source pixel at the measured scale.
     if(!finite(zero)||Math.abs(zero)>tolerance)throw Error('极坐标柱状图只支持圆心为零，请检查径向刻度或使用圆心零值');
@@ -82,7 +83,7 @@ function recalculateRadar(p,category){
       const raw=pixelToValue(distance,axis);
       let end=raw<min&&min-raw<=lowerTolerance?min:raw>max&&raw-max<=tolerance?max:raw;
       // Compare in original-image pixels so reversed and log axes have the same tolerance.
-      const radar=!isPolarBar(p);
+      const radar=!isPolarBar(p)||radarLog(p);
       if(radar&&(raw<min||raw>max)){
         const bound=raw<min?min:max;
         if(Math.abs(distance-valueToPixel(bound,axis))<=2+1e-9)end=bound;
@@ -126,7 +127,7 @@ function validateRadar(p){
   if(!namesValid(series)||(isSingleRadar(p)?series.length!==1:series.length<(stacked?1:2)))
     error('系列数量与子类不符，系列名称须非空且唯一');
   const [min,max]=domain;
-  const domainValid=domain.length===2&&finite(min)&&finite(max)&&min<max&&finite(max-min)&&(!isPolarBar(p)||min===0);
+  const domainValid=domain.length===2&&finite(min)&&finite(max)&&min<max&&finite(max-min)&&(!isPolarBar(p)||radarLog(p)||min===0);
   if(!domainValid)error(isPolarBar(p)?'极坐标柱状图量程须从零开始且上限大于零':'径向量程须使用两个递增的有限数值');
   try{
     if(p.evidence?.some(evidence=>evidence?.pixel)||radarHasTicks(p))radarCalibration(p);
@@ -141,7 +142,7 @@ function validateRadar(p){
     seen.add(key);
     if(p.evidence?.[i]?.issue)error(`第 ${i+1} 行待复核：${p.evidence[i].issue}`);
     if(!finite(row.value))error(`第 ${i+1} 行待复核：请填写或测量数值`);
-    else if(domainValid&&(row.value<min||row.value>max))error(`第 ${i+1} 行数值超出径向量程`);
+    else if(domainValid&&(row.value<(stacked?0:min)||row.value>max))error(`第 ${i+1} 行数值超出径向量程`);
   });
   for(const category of p.categoryObjects){
     const missing=p.series.filter(s=>!seen.has(radarTargetKey(category.key,s.key))&&
@@ -150,6 +151,7 @@ function validateRadar(p){
     if(stacked&&domainValid){
       const total=radarRows(p,category.key).filter(row=>finite(row.value))
         .reduce((sum,row)=>decimalDifference(sum,-row.value),0);
+      if(radarLog(p)&&total<min)error(category.name+' 的累计数值低于对数量程下限');
       if(total>max)error(`${category.name} 的累计数值超出径向量程，请复核各段数值`);
     }
   }
@@ -165,7 +167,7 @@ function makeRadarSpec(p,observation){
   const stacked=isRadarStack(p),polar=isPolarBar(p),withSeries=!isSingleRadar(p)||p.legend;
   // GT imports have a direction but no source image calibration.
   const reverse=!polar&&(radarHasTicks(p)?radarReversed(radarCalibration(p)):p.radar.reverse);
-  const scale={...(radarLog(p)?{type:'log'}:{}),domain:[...p.radar.domain],...(reverse?{reverse:true}:{})};
+  const scale={...(radarLog(p)?logScale(p.radar):{}),domain:[...p.radar.domain],...(reverse?{reverse:true}:{})};
   const values=p.categoryObjects.flatMap(cat=>radarRows(p,cat.key).map((row,i)=>observation({
     category:row.category,value:row.value,...(stacked?{stack_order:i+1}:{}),...(withSeries?{series:row.series}:{})
   },row)));
@@ -186,7 +188,7 @@ function importRadarSpec(spec,percentAxis){
       !allow(enc,['x','y','color','order'])||!allow(spec.mark,['type'])||spec.mark.type!==(polar?'bar':'line')||
       x?.field!=='category'||x.type!=='nominal'||!allow(x,['field','type','sort'])||!Array.isArray(categories)||
       y?.field!=='value'||y.type!=='quantitative'||y.title!==null||!allow(y,['field','type','title','scale','stack','axis'])||
-      !allow(y.scale,polar||stacked?['domain']:['domain','type','reverse'])||!Array.isArray(y.scale.domain)||
+      !allow(y.scale,polar||stacked?['domain','type','base']:['domain','type','base','reverse'])||!Array.isArray(y.scale.domain)||
       (y.scale.type!==undefined&&y.scale.type!=='log')||(y.scale.reverse!==undefined&&y.scale.reverse!==true)||
       !Array.isArray(rows)||!rows.length||
       color&&(color.field!=='series'||color.type!=='nominal'||!allow(color,['field','type','legend'])||
@@ -203,6 +205,7 @@ function importRadarSpec(spec,percentAxis){
   p.title=spec.title??'';
   p.legend=!!color&&color.legend!==null;
   p.percentLabels=percentAxis?{y:true}:{};
+  restoreLogBase(p.radar,y.scale);
   if(y.scale.type==='log')p.radar.scaleType='log';
   if(y.scale.reverse)p.radar.reverse=true;
   p.radar.domain=y.scale.domain.map(value=>percentAxis&&finite(value)?shiftDecimal(value,2):value);
@@ -252,8 +255,8 @@ function checkRadarProject(p){
       !Array.isArray(r.centerPoints)||r.centerPoints.length>4||r.centerPoints.some(value=>!value||!point(value))||
       !pair(r.tickPoints)||!r.tickPoints.every(point)||!pair(r.tickValues)||!pair(r.domain)||
       [...r.tickValues,...r.domain].some(value=>value!==null&&!finite(value))||
-      (!isPolarBar(p)&&(r.scaleType!==undefined&&!['linear','log'].includes(r.scaleType)||
-        r.reverse!==undefined&&typeof r.reverse!=='boolean'))||
+      (r.scaleType!==undefined&&!['linear','log'].includes(r.scaleType)||
+        !isPolarBar(p)&&r.reverse!==undefined&&typeof r.reverse!=='boolean')||
       typeof r.centerZero!=='boolean'||!dictionary(r.orders)||!Object.values(r.orders).every(Array.isArray)||
       !dictionary(r.skips)||Object.values(r.skips).some(state=>!['absent','review'].includes(state))||
       p.evidence!==undefined&&(!Array.isArray(p.evidence)||p.evidence.some(e=>e?.pixel&&!point(e.pixel))))
@@ -287,7 +290,7 @@ function radarPreview(compact,project){
   const series=radarSeriesNames(compact.data.values,categories,!stacked);
   const axis={p1:0,p2:radius,v1:y.scale.reverse?maximum:minimum,v2:y.scale.reverse?minimum:maximum,
     type:y.scale.type??'linear'};
-  const radial=polar?value=>(value-minimum)/(maximum-minimum)*radius:value=>valueToPixel(value,axis);
+  const radial=value=>valueToPixel(polar?Math.max(minimum,value):value,axis);
   const value=v=>({value:v}),field=name=>({field:name});
   const position=(r,angle)=>({x:center+r*Math.cos(angle),y:center+r*Math.sin(angle)});
   const observations=[],spokes=[],rings=[],labels=[];
@@ -312,7 +315,7 @@ function radarPreview(compact,project){
     for(let ring=1;ring<=4;ring++)rings.push({...position(radius*ring/4,angle),ring,angleIndex:index});
   });
   const ticks=Array.from({length:5},(_,i)=>({x:center+4,y:center-radius*i/4,
-    value:polar?minimum+(maximum-minimum)*(i/4):pixelToValue(radius*i/4,axis)}));
+    value:pixelToValue(radius*i/4,axis)}));
   const seriesColor={scale:'radarColor',field:'seriesKey'};
   const fill=project?series.map(name=>project.series.find(s=>s.name===name)?.color??project.series[0]?.color):[];
   const outline={type:'group',from:{facet:{name:'radarSeries',data:'observations',groupby:'seriesKey'}},marks:[
