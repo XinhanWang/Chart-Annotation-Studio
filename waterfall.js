@@ -107,6 +107,8 @@ function validateWaterfall(project,issue){
     if(group.length&&!['total','change'].includes(group[0].role))issue('error',prefix+'柱类型必须是总量或变化');
     if(group.some(row=>row.value>0)&&group.some(row=>row.value<0))
       issue('error',prefix+'暂不支持同柱正负混合堆叠');
+    if(project.axes[valueAxis(project)].type==='log'&&group.some(row=>finite(row.end)&&row.end<=0))
+      issue('error',prefix+'对数轴累计终点必须大于零');
     const end=group.at(-1)?.end;
     if(group[0]?.role==='total'&&finite(previous)&&finite(end)&&Math.abs(previous-end)>Number.EPSILON*Math.max(1,Math.abs(previous),Math.abs(end)))
       issue('warning',prefix+`总量 ${end} 与前一累计值 ${previous} 不同，可能有舍入差异；后续以该总量为准`);
@@ -139,6 +141,7 @@ function waterfallSpec(project,observation){
   });
   const encoding={ [cat]:{field:categoryIDs?'category_id':'category',type:'nominal',sort:null},
     [axis]:{field:'end',type:'quantitative'},[axis+'2']:{field:'start'} };
+  if(project.axes[axis].type==='log')encoding[axis].scale=logScale(project.axes[axis]);
   for(const channel of ['x','y'])if(present(project[channel+'Title']))encoding[channel].title=copy(project[channel+'Title']);
   if(series.length){
     const field=seriesIDs?'series_id':'series';
@@ -152,6 +155,10 @@ function importWaterfall(spec,preferredKind){
   const {encoding, data:{values}}=spec,axis=encoding.x.field==='end'?'x':'y',cat=otherAxis(axis);
   const stacked=!!encoding.color||values.some(row=>present(row.series))||stackedWaterfall({kind:preferredKind});
   const project=defaultProject((axis==='x'?'barh':'barv')+(stacked?'_waterfall_stack':'_waterfall_1'));
+  if(encoding[axis].scale?.type==='log'){
+    project.axes[axis].type='log';
+    restoreLogBase(project.axes[axis],encoding[axis].scale);
+  }
   const groups=new Map(),series=new Map();
   for(const row of values){
     const id=row[encoding[cat].field],key=row.series_id??row.series;
@@ -222,7 +229,18 @@ function styleWaterfall(spec,project){
   }
   if(!project)return;
   const axis=valueAxis(project),scale=project.axes[axis];
-  if(scale.calibrated&&!scale.segments){
+  if(scale.type==='log'){
+    // A scientific total still starts at zero. Clip only the preview to the visible range.
+    const limits=values.flatMap(row=>[row.start,row.end]).filter(value=>value>0);
+    if(scale.calibrated&&!scale.segments){
+      for(const tick of [scale.v1,scale.v2])limits.push(percentLabels(project,axis)?shiftDecimal(tick,-2):tick);
+    }else if(limits.length)limits.push(Math.min(...limits)/10);
+    if(limits.length){
+      const min=Math.min(...limits);
+      for(const row of values)if(row.start===0)row.start=min;
+      encoding[axis].scale={...encoding[axis].scale,domain:[min,Math.max(...limits)],nice:false,reverse:axisScreenReversed(scale,axis)};
+    }
+  }else if(scale.calibrated&&!scale.segments){
     const limits=[scale.v1,scale.v2,...values.flatMap(row=>[row.end,...(row.role==='total'&&row.start===0?[]:[row.start])])];
     if(percentLabels(project,axis))limits.splice(0,2,shiftDecimal(scale.v1,-2),shiftDecimal(scale.v2,-2));
     encoding[axis].scale={domain:[Math.min(...limits),Math.max(...limits)],nice:false,zero:false,reverse:axisScreenReversed(scale,axis)};

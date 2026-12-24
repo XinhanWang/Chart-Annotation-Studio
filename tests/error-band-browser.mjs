@@ -175,6 +175,36 @@ const task=async()=>{
   const type=(i,value)=>change(document.querySelector('[data-band-series="'+i+'"]'),value);
   const side=(i,value)=>change(document.querySelector('[data-i="'+i+'"][data-key="_barSide"]'),value);
   const bulk=value=>{change($('bulkBarSide'),value);$('applyBarSide').click();};
+  for(const mode of ['band','bar']){
+    change($('kind'),'line_1');
+    tick('x',1,100,0);tick('x',2,400,300);tick('y',1,400,0);tick('y',2,100,300);
+    clickTool('point');point(120,300);point(180,260);point(240,230);
+    type(0,mode);
+    const focused=(i,field)=>snap().tool==='point'&&snap().selected===i&&
+      $('tableBody').rows[i].classList.contains('selected')&&
+      $('bandTarget').textContent.includes('第 '+(i+1)+' 行')&&$('bandTarget').textContent.includes(field);
+    check(project().errorFlow==='fill'&&focused(0,'upper'),mode+' starts on first pre-existing center');
+    clickTool('band-upper');point(180,270);
+    check(focused(0,'lower'),mode+' upper retake resumes lower');
+    clickTool('band-lower');point(240,330);
+    check(focused(1,'upper')&&coordinates(0)==='120,120,120',mode+' lower retake advances row and locked X');
+    point(110,240);point(110,280);
+    check(focused(2,'upper')&&coordinates(1)==='180,180,180',mode+' normal clicks continue forward');
+    point(140,200);point(140,250);point(170,270);
+    check(project().rows.length===3&&coordinates(2)==='240,240,240'&&$('bandTarget').textContent.includes('没有待补充'),
+      mode+' completed pass does not append centers');
+    change($('errorFlow'),'point');select(0);clickTool('band-lower');point(220,310);
+    check(snap().tool==='select'&&project().rows[0].lower===90,mode+' completed one-off retake stays independent');
+    change($('kind'),'line_smooth_1');
+  }
+  type(0,'band');
+  tick('x',1,100,0);tick('x',2,400,300);tick('y',1,400,0);tick('y',2,100,300);
+  change($('errorFlow'),'centers');point(120,310);point(220,210);
+  check(project().rows.length===2&&!$('errorFlowLabel').hidden,'band centers first');
+  select(0);change($('errorFlow'),'fill');point(190,280);point(195,340);
+  check(snap().selected===1&&$('bandTarget').textContent.includes('第 2 行'),'smooth band fill advances');
+  point(210,170);point(210,240);
+  check((await rendered()).data.values.length===2,'smooth band fill exports');
   change($('kind'),'line_n');
   tick('x',1,100,0);tick('x',2,400,300);tick('y',1,400,0);tick('y',2,100,300);
   type(0,'bar');
@@ -271,6 +301,20 @@ const task=async()=>{
   point(200,230);side(1,'upper');point(210,180);
   drawSample(320,220);
   check(project().rows.length===3&&coordinates(2)==='320,320,320'&&(await rendered()).encoding.x.field==='x_id','category advance after skip and single side');
+  change($('kind'),'line_n');change($('xType'),'nominal');
+  $('categories').value='A\nB';$('applyCategoryNames').click();
+  tick('y',1,400,0);tick('y',2,100,300);
+  type(0,'band');type(1,'band');change($('errorFlow'),'centers');
+  point(100,300);point(200,280);point(100,260);point(200,240);
+  check(project().rows.length===4&&project().rows[2]._seriesKey===project().series[1].key,'nominal centers advance across series');
+  select(0);change($('errorFlow'),'fill');point(110,270);point(110,320);
+  check(snap().selected===1&&project().assist.category===project().categoryObjects[1].key,'fill follows category');
+  point(210,250);point(210,310);
+  check(snap().selected===2&&project().assist.series===project().series[1].key&&project().assist.category===project().categoryObjects[0].key,'fill follows series');
+  point(100,240);await load('projectInput',chartStudio.bundle);clickTool('point');
+  check(snap().selected===2&&$('bandTarget').textContent.includes('lower'),'restored band resumes unfinished side');
+  point(100,270);point(200,220);point(200,260);
+  check((await rendered()).data.values.length===4,'all nominal bounds exported');
   const bundle=chartStudio.bundle;
   bundle.queue=[0,1,2].map(i=>({...bundle.queue[0],id:'item-'+i,name:'sample'+i+'.png'}));
   bundle.activeId='item-1';bundle.current.name='sample1.png';

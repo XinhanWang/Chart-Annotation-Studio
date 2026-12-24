@@ -1,17 +1,19 @@
 const forestHandle=field=>field==='value'?'pixel':field+'Pixel';
 const forestField=handle=>handle==='pixel'?'value':handle.replace(/Pixel$/,'');
-const forestNextField=row=>FOREST_FIELDS.find(field=>!finite(row[field])&&
+const forestNextField=row=>row._forestAbsent?undefined:FOREST_FIELDS.find(field=>!finite(row[field])&&
   !(row[field]===null&&row[field+'_clipped']));
 const FOREST_ROLE_NAMES={study:'普通研究',subtotal:'分组汇总',overall:'总体汇总'};
 function forestColumns(p){
   const {groups,roles,series}=forestFlags(p);
-  return ['category',...(groups?['group']:[]),...(roles?['role']:[]),...(series?['series']:[]),
+  return ['category',...(groups?['group']:[]),...(roles?['role']:[]),...(series?['series','forestStatus']:[]),
     ...FOREST_FIELDS,'weight','lower_clipped','upper_clipped',...(p.forest.extraEnabled?['extra_value']:[])];
 }
 function forestCell(row,i,key,flags){
   const attrs=`data-i="${i}" data-key="${key}" aria-label="第 ${i+1} 行 ${columnNames[key]}"`;
   const select=(choices,value)=>`<td><select ${attrs}>${choices.map(([id,label])=>
     `<option value="${esc(id)}"${id===value?' selected':''}>${esc(label)}</option>`).join('')}</select></td>`;
+  if(key==='forestStatus')return `<td><label><input type="checkbox" ${attrs} ${row._forestAbsent?'checked':''}>${row._forestAbsent?'已标空':'标空'}</label></td>`;
+  if(row._forestAbsent&&(FOREST_FIELDS.includes(key)||key==='weight'||key.endsWith('_clipped')||key==='extra_value'))return '<td>—</td>';
   if(key==='role')return select(Object.entries(FOREST_ROLE_NAMES).filter(([role])=>
     role!=='subtotal'||flags.groups),row.role??'study');
   if(key==='series')return select([['','无系列'],...p.series.map(s=>[s.key,s.name])],row._seriesKey??'');
@@ -41,10 +43,23 @@ function pasteForestExtras(e){
   const cells=raw.replace(/\r\n?/g,'\n').replace(/\n$/,'').split(/[\n\t]/);
   const start=Number(e.target.dataset.i);
   if(start+cells.length>p.rows.length){toast('附加值超出剩余记录数，请先增加记录或缩短粘贴内容');return;}
-  change(()=>cells.forEach((value,i)=>setForestExtra(p.rows[start+i],value)));
+  change(()=>cells.forEach((value,i)=>{if(!p.rows[start+i]._forestAbsent)setForestExtra(p.rows[start+i],value);}));
+}
+function setForestAbsent(index,absent){
+  change(()=>{
+    const row=p.rows[index];
+    selected=index;
+    selectedHandle='pixel';
+    $('forestMeasureField').value='';
+    if(absent){
+      row._forestAbsent=true;
+      advanceForestTarget(index);
+    }else delete row._forestAbsent;
+  });
 }
 function editForestCell(index,key,input){
   if(!key||!p.rows[index])return;
+  if(key==='forestStatus')return setForestAbsent(index,input.checked);
   if(!change(()=>{
     const row=p.rows[index],working=!!forestNextField(row);
     if(key==='extra_value'){setForestExtra(row,input.value);return;}
@@ -71,7 +86,7 @@ function editForestCell(index,key,input){
         }
       }else{
         row[key]=value;
-        recordTablePercent(row,key,printedPercent(input.value.trim())===null?null:'x');
+        recordTablePercent(row,key,printedPercent(input.value.trim())===null?null:valueAxis(p));
         const evidence=(p.evidence??=[])[index]??={};
         delete evidence[forestHandle(key)];
         evidence.role='transcribed';evidence.source='manual_edit';
@@ -126,18 +141,19 @@ function resizeForest(){
 }
 function forestTarget(){
   const explicit=$('forestMeasureField').value;
-  if(selected>=0&&p.rows[selected]&&explicit)return {index:selected,field:explicit};
+  if(selected>=0&&p.rows[selected]&&!p.rows[selected]._forestAbsent&&explicit)return {index:selected,field:explicit};
   const index=selected>=0&&p.rows[selected]&&forestNextField(p.rows[selected])?
     selected:p.rows.findIndex(forestNextField);
   return index<0?null:{index,field:forestNextField(p.rows[index])};
 }
 function storeForestPoint(i,field,pt){
   const row=p.rows[i], ev=(p.evidence??=[])[i]??={};
-  const value=measureProjectAxis(p,'x',pt.x);
+  const value=forestPointValue(p,pt);
   row[field]=value;
   clearMeasuredField(row,field);
-  ev[forestHandle(field)]={x:pt.x,y:field==='value'?pt.y:ev.pixel?.y??pt.y};
-  if(field==='value')for(const key of ['lowerPixel','upperPixel'])if(ev[key])ev[key].y=pt.y;
+  const c=otherAxis(valueAxis(p));
+  ev[forestHandle(field)]={...pt,[c]:field==='value'?pt[c]:ev.pixel?.[c]??pt[c]};
+  if(field==='value')for(const key of ['lowerPixel','upperPixel'])if(ev[key])ev[key][c]=pt[c];
   ev.role='observation';ev.source='pixel_measurement';
   return normalizeForestEndpoints(row,ev)?(field==='lower'?'upper':field==='upper'?'lower':field):field;
 }
@@ -148,7 +164,7 @@ function normalizeForestEndpoints(row,ev){
   return true;
 }
 function recalculateForest(){
-  const value=pt=>measureProjectAxis(p,'x',pt.x);
+  const value=pt=>forestPointValue(p,pt);
   for(const [i,row] of p.rows.entries()){
     const evidence=p.evidence?.[i];
     for(const field of FOREST_FIELDS){
@@ -166,12 +182,12 @@ function advanceForestTarget(index){
 }
 function forestAuxValue(raw){
   const value=forestNumber(raw);
-  return printedPercent(raw.trim())!==null&&!percentLabels(p,'x')?shiftDecimal(value,-2):value;
+  return printedPercent(raw.trim())!==null&&!percentLabels(p,valueAxis(p))?shiftDecimal(value,-2):value;
 }
 function recordForestClick(raw){
   calibrated();
   if(tool==='forest-reference'){
-    const value=measureProjectAxis(p,'x',raw.x);
+    const value=forestPointValue(p,raw);
     change(()=>p.forest.references.push({value,pixel:raw}));
     return;
   }
@@ -211,13 +227,16 @@ function syncForestForm(){
   $('forestCount').value=p.categoryObjects.length||'';
   $('forestOffset').checked=p.forest.offset;
   $('forestSeriesMark').value=p.forest.seriesMark;
-  $('forestReverse').checked=forestReverse(p.axes.x);
-  $('forestReverse').disabled=p.axes.x.calibrated;
+  $('forestReverse').checked=forestReverse(p);
+  $('forestReverse').disabled=p.axes[valueAxis(p)].calibrated;
   for(const [i,id] of ['forestMin','forestMax'].entries())$(id).value=p.forest.domain?.[i]??'';
   for(const button of $('categoryObjects').querySelectorAll('[data-move-category]'))button.hidden=true;
   $('categoryOrderNote').textContent='用数据记录中的 ↑ / ↓ 调整 GT 行顺序。同名类别位置可以独立标注。';
   $('seriesOrderNote').textContent='填写原图系列名称。批量设置类别位置时，按这些系列创建待标行。';
-  $('orderGuide').textContent=flags.groups?'按原图从上到下录入。在数据记录中为各行选择分组。':'按原图从上到下录入。';
+  $('forestReverseAxis').textContent=valueAxis(p).toUpperCase();
+  $('forestOffsetDirection').textContent=verticalForest(p)?'横向':'纵向';
+  $('orderGuide').textContent=(verticalForest(p)?'按原图从左到右录入。':'按原图从上到下录入。')+
+    (flags.groups?'在数据记录中为各行选择分组。':'');
   $('tableNote').textContent='权重按比例或带 % 的原图标签录入。勾选截断后，端点未知可留空。';
 }
 function syncForestAssist(){
@@ -226,14 +245,16 @@ function syncForestAssist(){
   const name=row?categoryName(p,row._categoryKey):null;
   const description=target?`第 ${target.index+1} 行 · ${name===UNNAMED_CATEGORY?'未命名':name}${row.series?' · '+row.series:''} · ${columnNames[target.field]}`:'没有待测记录';
   $('targetHint').textContent=$('targetTop').textContent=description;
-  $('targetProgress').textContent=p.rows.filter(r=>!forestNextField(r)).length+' / '+p.rows.length;
+  const active=p.rows.filter(row=>!row._forestAbsent);
+  $('targetProgress').textContent=active.filter(r=>!forestNextField(r)).length+' / '+active.length;
   $('numericLock').hidden=$('unlockPoint').hidden=true;
-  $('forestReverse').checked=forestReverse(p.axes.x);
-  $('forestReverse').disabled=p.axes.x.calibrated;
+  $('forestReverse').checked=forestReverse(p);
+  $('forestReverse').disabled=p.axes[valueAxis(p)].calibrated;
   $('forestSkip').hidden=!forestFlags(p).series;
   $('forestSkip').disabled=!target||FOREST_FIELDS.some(field=>finite(row[field]));
-  $('forestMeasureField').disabled=selected<0;
-  $('categoryAxisNote').textContent='Y 轴按数据记录的类别位置排列，只校准 X 轴。';
+  $('forestMeasureField').disabled=selected<0||!!p.rows[selected]?._forestAbsent;
+  const axis=valueAxis(p);
+  $('categoryAxisNote').textContent=otherAxis(axis).toUpperCase()+' 轴按数据记录的类别位置排列，只校准 '+axis.toUpperCase()+' 轴。';
   $('forestReferences').innerHTML=p.forest.references.map((ref,i)=>
     `<label>参考线 ${i+1}<input data-forest-ref="${i}" value="${esc(ref.value)}" inputmode="decimal"></label>
      <button type="button" data-remove-forest-ref="${i}" aria-label="删除参考线 ${i+1}">×</button>`).join('');
@@ -246,16 +267,17 @@ function bindForestTools(){
   $('forestApplyGroups').onclick=()=>change(()=>{
     const names=parseObjectNames($('forestGroups').value);
     p.forest.groupNames=forestGroupNames(p,names);
-  },{form:true});
+    $('forestGroups').value=p.forest.groupNames.join('\n');
+  });
   $('forestOffset').onchange=e=>change(()=>p.forest.offset=e.target.checked);
   $('forestSeriesMark').onchange=e=>change(()=>p.forest.seriesMark=e.target.value);
-  $('forestReverse').onchange=e=>change(()=>p.axes.x.reverse=e.target.checked,{form:true});
+  $('forestReverse').onchange=e=>change(()=>p.axes[valueAxis(p)].reverse=e.target.checked,{form:true});
   $('forestSetDomain').onclick=()=>{
     if(!change(()=>{
       const domain=['forestMin','forestMax'].map(id=>forestAuxValue($(id).value));
       if(domain.every(value=>value===null))p.forest.domain=null;
       else{
-        if(!domain.every(finite)||domain[0]>=domain[1]||p.axes.x.type==='log'&&domain[0]<=0)
+        if(!domain.every(finite)||domain[0]>=domain[1]||p.axes[valueAxis(p)].type==='log'&&domain[0]<=0)
           throw Error('请输入两个递增的绘图区边界，对数轴须大于零');
         p.forest.domain=domain;
       }
@@ -266,9 +288,7 @@ function bindForestTools(){
   $('forestSkip').onclick=()=>{
     const target=forestTarget();
     if(!target)return;
-    selected=target.index;
-    $('forestMeasureField').value='';
-    $('deleteRow').onclick();
+    setForestAbsent(target.index,true);
   };
   $('forestAddReference').onclick=()=>change(()=>{
     const input=$('forestReferenceValue'),value=forestAuxValue(input.value);

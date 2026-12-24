@@ -131,15 +131,12 @@ function bubbleSpec(p,observation){
     if(!categorical){
       const scale=project.axes[axis];
       const reverse=axis==='x'||project.kind!=='bubble_qq'?scale.reverse||axisScreenReversed(scale,axis):scale.reverse;
-      if(scale.type==='log'||reverse)def.scale={...(scale.type==='log'?{type:'log'}:{}),...(reverse?{reverse:true}:{})};
+      if(scale.type==='log'||reverse)def.scale={...(scale.type==='log'?logScale(scale):{}),...(reverse?{reverse:true}:{})};
     }
     encoding[axis]=title(def,project[axis+'Title']);
   }
   if(bubbleUsesSeries(project))encoding.color={field:repeatedSeries?'series_id':'series',type:'nominal',sort:null};
-  if(bubbleColorActive(project)){
-    encoding.color=title({field:'color',type:'quantitative'},project.bubble.color.title);
-    if(project.bubble.color.type==='log')encoding.color.scale={type:'log'};
-  }
+  if(bubbleColorActive(project))encoding.color=continuousColorEncoding(project.bubble.color);
   encoding.size=project.bubble.mode==='relative'?{field:size,type:'quantitative',legend:null}:
     title({field:size,type:'quantitative',...(project.bubble.legend===false?{legend:null}:{})},project.bubble.title);
   const rows=ordered.map(row=>{
@@ -210,6 +207,7 @@ function importBubbleSpec(spec){
         throw Error('气泡数值轴须直接绑定 '+axis+'，仅支持线性／对数');
       project.axes[axis].type=scale?.type??'linear';
       project.axes[axis].reverse=!!scale?.reverse;
+      restoreLogBase(project.axes[axis],scale);
       if(scale?.type==='log')project.axes[axis].v1=1;
       continue;
     }

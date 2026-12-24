@@ -1,0 +1,146 @@
+import {runInPage} from './browser-runner.mjs';
+const task=async()=>{
+  const $=id=>document.getElementById(id),snap=()=>chartStudio.snapshot(),project=()=>snap().project;
+  const checks=[];
+  function check(ok,message){
+    if(!ok)throw Error(message+' '+JSON.stringify({tool:snap().tool,issues:$('issues').textContent,toast:$('toast').textContent}));
+    checks.push(message);
+  }
+  const change=(element,value)=>{
+    element.value=value;
+    element.dispatchEvent(new Event('change',{bubbles:true}));
+  };
+  const waitFor=async test=>{
+    for(let i=0;i<40;i++){if(test())return;await new Promise(resolve=>setTimeout(resolve,100));}
+    check(false,'Expected updated preview state');
+  };
+  const clickTool=tool=>document.querySelector(`[data-tool="${tool}"]`).click();
+  const point=(x,y)=>{
+    const canvas=$('canvas'),rect=canvas.getBoundingClientRect(),image=snap().imageSize;
+    canvas.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0,pointerId:1,
+      clientX:rect.left+x*rect.width/image.width,clientY:rect.top+y*rect.height/image.height}));
+    canvas.dispatchEvent(new PointerEvent('pointerup',{bubbles:true,pointerId:1}));
+  };
+  const load=async (id,data)=>{
+    const input=$(id),files=new DataTransfer();
+    files.items.add(new File([JSON.stringify(data)],'time.json',{type:'application/json'}));
+    input.files=files.files;await input.onchange({target:input});
+  };
+  const tick=(axis,n,pixel,value)=>{
+    document.querySelector(`[data-tick="${axis}${n}"]`).click();
+    point(axis==='x'?pixel:100,axis!=='x'?pixel:300);
+    const field=document.querySelector(`[data-axis="${axis}"][data-field="v${n}"]`);
+    change(field,String(value));
+  };
+  window.confirm=()=>true;
+  await $('demo').onclick();
+  const cell=(i,k)=>document.querySelector('[data-i="'+i+'"][data-key="'+k+'"]');
+  const render=async()=>{
+    await new Promise(resolve=>setTimeout(resolve,300));
+    await waitFor(()=>snap().renderOk);
+    return snap().lastSpec;
+  };
+  const setup=(axis='x',start='08:00',end='10:00')=>{
+    change($(axis+'Type'),'temporal');
+    tick(axis,1,100,start);tick(axis,2,400,end);
+    const other=axis==='x'?'y':'x';
+    if(!project().kind.startsWith('scatter_category')){tick(other,1,400,0);tick(other,2,100,300);}
+    check(project().axes[axis].calibrated,project().kind+' time calibration');
+    clickTool('point');
+  };
+  setup();
+  point(250,200);point(100,300);point(250,150);
+  check((await render()).data.values.map(r=>r.x).join()==='08:00,09:00,09:00','duplicate time points');
+  const select=i=>document.querySelector('[data-row="'+i+'"] td').click();
+  const nudge=()=>$('canvas').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',ctrlKey:true,bubbles:true}));
+  select(0);clickTool('series-retake');point(175,240);
+  check(project().rows[0].x==='08:30'&&project().rows.length===3,'retake time scatter');
+  clickTool('select');const before=project().rows[0]._smoothTime;nudge();
+  check(project().rows[0]._smoothTime>before,'nudge time scatter');
+  change(cell(0,'x'),'8:17 AM');change(cell(2,'y'),'150');
+  tick('x',2,400,'12:00');
+  check(project().rows[0].x==='08:17'&&project().rows[2].x==='10:00','recalibrate manual and measured scatter');
+  $('undoCalibration').click();
+  check(project().rows[2].x==='09:00'&&project().rows[0].x==='08:17','undo temporal calibration');
+  $('redoCalibration').click();
+  check(project().rows[2].x==='10:00','redo temporal calibration');
+  change($('xType'),'quantitative');
+  check(!project().rows.length,'separate numeric scatter');
+  setup('y','Mar','Jan');
+  point(120,250);point(240,250);
+  check((await render()).encoding.y.type==='temporal'&&project().rows[0].y==='01-31','reversed Y month');
+  change($('xType'),'temporal');
+  check(project().rows.length===3&&project().rows[0].x==='08:17','restore X time scatter');
+  await load('projectInput',chartStudio.bundle);
+  change($('yType'),'temporal');
+  check(project().rows.length===2&&project().rows[1].y==='01-31','mode survives project');
+  change($('kind'),'scatter_category_1');setup('y');
+  change($('sequence'),'manual');
+  point(140,250);point(160,250);
+  check((await render()).data.values.length===2&&project().rows.every(r=>r.y==='09:00'),'duplicate observations at category');
+  change(cell(0,'y'),'1:30 PM');
+  check(project().rows[0].y==='13:30','manual time in category grid');
+  change($('scatterOrientation'),'y');setup();
+  point(250,170);
+  check((await render()).encoding.x.type==='temporal','time X and category Y');
+  change($('kind'),'scatter_n');setup();
+  $('dualYAxis').click();
+  change(document.querySelector('[data-series="1"][data-prop="yAxis"]'),'right');
+  tick('r',1,400,0);tick('r',2,100,30);
+  clickTool('point');point(250,200);
+  change($('activeSeries'),project().series[1].key);point(250,150);
+  check((await render()).layer[1].data.values[0].x==='09:00','shared time in dual Y');
+  change($('kind'),'scatter_line');setup();
+  point(250,200);point(250,140);
+  change($('measureLayer'),'lines');clickTool('point');point(100,300);point(400,100);
+  check((await render()).layer[1].data.values[1].x==='10:00','shared temporal X in curve layer');
+  tick('x',2,400,'12:00');
+  const combined=await render();
+  check(combined.data.values[0].x==='10:00'&&combined.layer[1].data.values[1].x==='12:00','both layers recalibrated');
+  change($('xType'),'quantitative');
+  change($('measureLayer'),'points');change($('xType'),'temporal');
+  check(JSON.stringify(await render())===JSON.stringify(combined),'combined state across layers');
+  change($('family'),'area');change($('kind'),'area_1');setup('x','Jan','Mar');
+  point(250,120);point(360,300);
+  check(project().evidence[0].baselinePixel.x===project().evidence[0].pixel.x&&project().rows[0].x==='01-31','area locks X');
+  change($('fixedX'),'Feb 15');point(100,140);point(200,320);
+  check((await render()).data.values[1].x==='02-15'&&project().evidence[1].pixel.x===325,'fixed time sampling');
+  check($('targetHint').textContent.includes('02-15'),'fixed time label excludes timestamp');
+  select(0);clickTool('area-baseline');point(360,305);
+  check(project().rows[0].baseline===95&&project().evidence[0].baselinePixel.x===250,'retake baseline retains X');
+  clickTool('area-upper');point(280,130);
+  check(project().rows[0].y===270&&project().evidence[0].pixel.x===250,'retake upper retains X');
+  clickTool('select');nudge();
+  check(project().evidence[0].pixel.x>250&&project().evidence[0].pixel.x===project().evidence[0].baselinePixel.x,'nudge both area boundaries');
+  change(cell(0,'x'),'Jan 21');
+  $('undo').click();check(project().rows[0].x==='01-31','undo manual area time');
+  $('redo').click();check(project().rows[0].x==='01-21','redo manual area time');
+  $('lockX').click();clickTool('point');point(175,200);point(300,340);
+  tick('x',2,400,'May');
+  check(project().rows[0].x==='01-21'&&project().rows[1].x==='02-15'&&project().rows[2].x==='01-31','area manual, fixed and measured recalibration');
+  const area=await render();
+  change($('xType'),'nominal');change($('xType'),'quantitative');
+  check(!project().rows.length&&!project().axes.x.timeLabels,'clean numeric mode');
+  change($('xType'),'temporal');
+  await load('projectInput',chartStudio.bundle);
+  check(JSON.stringify(await render())===JSON.stringify(area),'project restores area GT');
+  await load('specInput',area);
+  check(JSON.stringify(await render())===JSON.stringify(area),'GT import');
+  const files=[];
+  URL.createObjectURL=blob=>{files.push(blob);return 'blob:download';};
+  HTMLAnchorElement.prototype.click=()=>{};
+  $('reviewed').click();await $('exportGT').onclick();
+  check(JSON.parse(await files.at(-1).text()).data.values[0].x==='01-21','single export');
+  await $('batchExport').onclick();
+  check((await files.at(-1).text()).includes('"x": "01-21"'),'batch export');
+  change($('family'),'scatter');
+  change($('xType'),'temporal');
+  $('addRow').click();
+  check(cell(0,'x').value===''&&document.activeElement===cell(0,'x'),'blank manual time');
+  change(cell(0,'x'),'2024年3月15日');change(cell(0,'y'),15);
+  check((await render()).data.values[0].x==='2024-03-15','manual calendar without pixel calibration');
+  change(cell(0,'x'),'2024-02-30');
+  check(project().rows[0].x==='2024-03-15','invalid time preserves original');
+  return checks.length;
+};
+console.log('PASS',await runInPage('('+task.toString()+')()',process.argv[2]),'time interaction checks');

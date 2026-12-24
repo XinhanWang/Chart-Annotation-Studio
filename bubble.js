@@ -77,10 +77,8 @@ function bubbleObservation(p,row,evidence){
   if(bubbleColorActive(p)){
     out.color=row.color;
     if(!finite(row.color)&&evidence?.bubbleColor){
-      try{
-        const color=matchColorRamp(p.bubble.color.calibration.ramp,evidence.bubbleColor,percentLabels(p,'color'));
-        out.color=color.value;out.colorProblem=color.warning;
-      }catch(error){out.colorProblem=error.message;}
+      const color=readColorSample(p,evidence.bubbleColor);
+      out.color=color.value;out.colorProblem=color.warning;
     }
   }
   return out;
@@ -414,15 +412,15 @@ function drawBubbleGuides(mark){
   if(tool==='bubble-size')cal.capture?.points.forEach((pt,i)=>mark(pt,'#ffae00',String(i+1)));
 }
 function cancelBubbleCapture(){
+  if(tool==='bubble-color'){
+    bubbleColorCapture=null;setTool('select');return true;
+  }
   if(!isBubble(p))return false;
   if(tool==='bubble-size'){
     change(()=>{delete p.bubble.calibration.capture;setTool('select');},{scope:'size'});return true;
   }
   if(tool==='bubble-category'){
     calibrateChange(()=>{delete p.bubble.categoryCapture;setTool('select');});return true;
-  }
-  if(tool==='bubble-color'){
-    bubbleColorCapture=null;setTool('select');return true;
   }
   if(p.bubble.positionFitPoints?.length){
     change(()=>{delete p.bubble.positionFitPoints;setTool('select');});return true;
@@ -769,7 +767,7 @@ function captureBubbleColor(row,evidence,center,manual=false){
 }
 
 function updateBubbleColorRamp(){
-  const settings=p.bubble.color,cal=settings.calibration;
+  const settings=continuousColorSettings(p),cal=settings.calibration;
   cal.ramp=[];
   delete cal.problem;
   try{
@@ -780,12 +778,13 @@ function updateBubbleColorRamp(){
 
 function recordBubbleColorClick(point){
   if(!bubbleColorCapture)return;
-  const {target,index}=bubbleColorCapture,cal=p.bubble.color.calibration;
+  const {target,index}=bubbleColorCapture,cal=continuousColorSettings(p).calibration;
   if(target==='sample'){
     change(()=>{
       const row=p.rows[index],evidence=(p.evidence??=[])[index]??={};
       delete row.color;clearMeasuredField(row,'color');
-      captureBubbleColor(row,evidence,point,true);
+      if(barColorActive(p))captureBarColor(row,evidence,point,true);
+      else captureBubbleColor(row,evidence,point,true);
       bubbleColorCapture=null;setTool('select');
     });
     return;
@@ -814,8 +813,8 @@ function finishColorBox(event){
 }
 
 function drawBubbleColorGuides(mark){
-  if(tool==='point'||!bubbleColorActive(p))return;
-  const {bounds,anchors}=p.bubble.color.calibration;
+  if(tool==='point'||!barColorActive(p)&&!bubbleColorActive(p))return;
+  const {bounds,anchors}=continuousColorSettings(p).calibration;
   const start=tool==='bubble-color'?bubbleColorCapture?.start:null;
   const [a,b]=start&&hover?[start,hover]:bounds;
   if(a&&b){
@@ -827,8 +826,9 @@ function drawBubbleColorGuides(mark){
 }
 
 function syncBubbleColorControls(){
-  const active=bubbleColorActive(p),settings=p.bubble.color,cal=settings.calibration;
-  $('bubbleColorMode').value=settings.mode;
+  const bar=barColorActive(p),active=bar||bubbleColorActive(p),settings=continuousColorSettings(p),cal=settings.calibration;
+  if(!bar)$('bubbleColorMode').value=settings.mode;
+  $('bubbleColorRetake').textContent=bar?'重取选中柱子颜色':'重取选中气泡颜色';
   $('bubbleColorCalibration').hidden=!active;
   if(!active)return;
   $('bubbleColorTitle').value=settings.title;
@@ -855,24 +855,26 @@ function syncBubbleColorControls(){
       `(${anchor.point.x.toFixed(1)}, ${anchor.point.y.toFixed(1)}) px`:'待定位';
   }
   const evidence=p.evidence??[];
-  const index=evidence[selected]?.bubbleColor?selected:evidence.findLastIndex(entry=>entry?.bubbleColor);
-  const sample=p.evidence?.[index]?.bubbleColor,record=p.rows[index];
-  let matched;
-  if(sample)try{matched=matchColorRamp(cal.ramp,sample,percentLabels(p,'color'));}
-  catch(error){matched={warning:error.message};}
+  const key=bar?'barColor':'bubbleColor';
+  const index=evidence[selected]?.[key]||bar&&p.rows[selected]?selected:evidence.findLastIndex(entry=>entry?.[key]);
+  const sample=evidence[index]?.[key],record=p.rows[index];
+  const matched=sample?readColorSample(p,sample):null;
   const swatch=rgb=>{
     const hex=colorHex(rgb);
     return hex?`<span aria-hidden="true" style="display:inline-block;width:1em;height:1em;border:1px solid #8c98a1;background:${hex}"></span> ${hex}`:'—';
   };
   const position=matched?.match?.pixel,value=finite(record?.color)?record.color:matched?.estimate;
   $('bubbleColorReading').innerHTML=sample?`第 ${index+1} 行 · 原图 ${swatch(sample.rgb)} · 色条 ${swatch(matched?.match?.rgb)}${
-    position?` · (${position.x}, ${position.y}) px`:''} · 数值 ${esc(value??'—')}${
+    position?` · (${position.x}, ${position.y}) px`:''}${
+    bar&&finite(matched?.distance)?` · ΔE76 ${matched.distance.toFixed(1)}`:''} · 数值 ${esc(value??'—')}${
     finite(value)&&percentLabels(p,'color')?'%':''}${finite(record?.color)?'（手填）':''}${
     matched?.warning&&!finite(record?.color)?' · 待复核 · '+esc(matched.warning):''}`:'';
+  if(bar&&record&&!sample)$('bubbleColorReading').textContent=finite(record.color)?
+    `第 ${index+1} 行 · ${record.color}（手填）`:`第 ${index+1} 行 · 待补充，请重新取色或手填`;
   if(tool==='bubble-color'&&bubbleColorCapture){
     const {target,start}=bubbleColorCapture;
     $('hint').textContent=target==='bounds'?(start?'拖到或点击色条的另一角。':'拖框选择色条内部，排除边框与文字。'):
-      target==='sample'?'点击选中气泡内未被遮挡的颜色位置。':'点击色条内第 '+(target+1)+' 个已知数值的位置。';
+      target==='sample'?(bar?'点击选中柱子内未被遮挡的位置。':'点击选中气泡内未被遮挡的颜色位置。'):'点击色条内第 '+(target+1)+' 个已知数值的位置。';
   }
 }
 
@@ -888,9 +890,9 @@ function bindBubbleColorTools(){
       if(tool==='bubble-color'){bubbleColorCapture=null;setTool('select');}
     },{form:true});
   };
-  $('bubbleColorTitle').onchange=()=>change(()=>{p.bubble.color.title=$('bubbleColorTitle').value;});
+  $('bubbleColorTitle').onchange=()=>change(()=>{continuousColorSettings(p).title=$('bubbleColorTitle').value;});
   $('bubbleColorScale').onchange=()=>change(()=>{
-    p.bubble.color.type=$('bubbleColorScale').value;
+    continuousColorSettings(p).type=$('bubbleColorScale').value;
     updateBubbleColorRamp();
   },{scope:'color'});
   $('bubbleColorPercent').onchange=()=>change(()=>{
@@ -904,7 +906,7 @@ function bindBubbleColorTools(){
   $('bubbleColorBox').onclick=()=>pick('bounds');
   $('bubbleColorRetake').onclick=()=>{if(p.rows[selected])pick('sample');};
   $('bubbleColorAddReference').onclick=()=>change(()=>{
-    p.bubble.color.calibration.anchors.push({});
+    continuousColorSettings(p).calibration.anchors.push({});
   },{scope:'color'});
   const list=$('bubbleColorReferences');
   list.onclick=event=>{
@@ -912,7 +914,7 @@ function bindBubbleColorTools(){
     if(colorPick!==undefined){pick(+colorPick);return;}
     if(colorRemove===undefined)return;
     change(()=>{
-      const anchors=p.bubble.color.calibration.anchors;
+      const anchors=continuousColorSettings(p).calibration.anchors;
       if(anchors.length<=2)return;
       anchors.splice(+colorRemove,1);
       if(typeof bubbleColorCapture?.target==='number'){
@@ -927,7 +929,7 @@ function bindBubbleColorTools(){
     if(index===undefined)return;
     const field=event.target,raw=field.value.trim(),percent=printedPercent(raw);
     const value=raw===''?null:percent??Number(raw);
-    const anchor=p.bubble.color.calibration.anchors[+index];
+    const anchor=continuousColorSettings(p).calibration.anchors[+index];
     if(value!==null&&!finite(value)){toast('请输入有效参考数值');field.value=anchor.value??'';return;}
     change(()=>{
       anchor.value=value;

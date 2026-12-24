@@ -52,7 +52,7 @@ VALID_KINDS = {
     "line_1", "line_n", "line_smooth_1", "line_smooth_n",
     "scatter_1", "scatter_n", "scatter_category_1", "scatter_category_n", "scatter_bubble_1", "scatter_bubble_n",
     "bubble_qq", "bubble_nq", "bubble_nn", "bubble_n",
-    "area_1", "area_n", "area_stack",
+    "area_1", "area_n", "area_stack", "area_smooth_1", "area_smooth_n", "area_smooth_stack",
     "histogram_v_1", "histogram_h_1", "histogram_v_n", "histogram_h_n",
     "histogram_v_stack", "histogram_h_stack",
     "heatmap_dd", "heatmap_cc", "heatmap_dc", "heatmap_cd",
@@ -61,6 +61,7 @@ VALID_KINDS = {
     "boxplot_v", "boxplot_h", "violin_1", "violin_split", "violin_n",
     "radar_1", "radar_n", "polar_bar_1", "polar_bar_n", "polar_bar_stack",
     "forest_1", "forest_pooled", "forest_grouped", "forest_n",
+    "forest_v_1", "forest_v_pooled", "forest_v_grouped", "forest_v_n",
     "mosaic_h", "mosaic_v",
 }
 

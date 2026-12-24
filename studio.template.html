@@ -64,6 +64,9 @@
 #bandControls button{font-size:11px;padding:5px 7px}
 #bandControls #errorFlowLabel{flex:0 0 122px}
 #bandTarget{font-size:12px}
+#barColorSetup .assist-controls{display:grid;grid-template-columns:minmax(0,1fr);gap:6px;margin:8px 0}
+#barColorSetup button,#barColorSetup input:not([type=checkbox]),#barColorSetup select{max-width:100%}
+#barColorSetup #bubbleColorReading{font-size:12px;overflow-wrap:anywhere}
 </style><!-- Third-party licenses
 vega
 Copyright (c) 2015-2023, University of Washington Interactive Data Lab
@@ -184,7 +187,10 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 </div><p id="orderGuide" class="muted" role="note"></p><label>图表标题<input id="title" placeholder="没有标题则留空"></label><div class="two" id="axisTitles"><label>X 轴标题<input id="xTitle"></label><label>Y 轴标题<input id="yTitle"></label></div><label id="heatmapTitleLabel" hidden>色标指标名称及单位<input id="heatmapTitle" placeholder="如 Temperature (°C)"></label><div id="pieFields" hidden><label>数值模式<select id="valueMode"><option value="percent">百分比（按 0–100 录入）</option><option value="absolute">绝对数值</option></select></label>
 <p id="pieScaleReview" class="muted" hidden>旧 GT 缺少明确的百分比格式，已保留原值。请核对原图后再确认比例或切换数值模式。</p>
 <button type="button" id="confirmPieFractions" hidden>确认导入值是 0–1 比例</button>
-<label>指标名称及单位（可选）<input id="valueTitle" placeholder="如 营业收入（万元）"></label><label class="check"><input type="checkbox" id="donut"> 环形图预览</label><p class="muted">按原图录入，不归一化。环形外观仅保存在工程中，GT 使用科学数据与 arc 映射。</p></div><label id="valueFormatLabel" hidden>数值轴格式（可选）<input id="valueFormat" placeholder="如 .0%（仅原图数值确为比例时）"></label><section id="dualAxisFields" hidden><label class="check"><input type="checkbox" id="dualYAxis"> <span id="dualAxisCaption"></span></label><label id="rightYTitleLabel">右 Y 轴标题 / 单位<input id="rightYTitle"></label></section><section id="compositeFields" hidden><label class="check"><input type="checkbox" id="compositeErrors"> 柱系列包含误差棒</label><p class="muted">每个系列选择柱或线；类别位置共用。双轴时分别标定左右 Y 轴，切换当前系列后取点。原有拖动、微调、撤销和核对流程均适用。</p></section><label id="scatterOrientationLabel" hidden>轴方向<select id="scatterOrientation"><option value="x">X 轴类别 · Y 轴数值</option><option value="y">Y 轴类别 · X 轴数值</option></select></label><label id="xTypeLabel">X 轴类型<select id="xType"><option value="quantitative">连续数值</option><option value="ordinal">离散类别</option></select></label><label id="yTypeLabel" hidden>Y 轴类型<select id="yType"></select></label><p id="lineModeNote" class="muted" hidden>折线图支持双连续轴或一个类别轴。各模式分别保存记录、校准和像素位置，切回可继续。</p><p id="areaModeNote" class="muted" hidden>两种 X 轴模式各自保留标注记录，切回即可继续。</p><label class="check"><input type="checkbox" id="legend"> 原图中存在可读图例</label>
+<label>指标名称及单位（可选）<input id="valueTitle" placeholder="如 营业收入（万元）"></label><label class="check"><input type="checkbox" id="donut"> 环形图预览</label><p class="muted">按原图录入，不归一化。环形外观仅保存在工程中，GT 使用科学数据与 arc 映射。</p></div><label id="valueFormatLabel" hidden>数值轴格式（可选）<input id="valueFormat" placeholder="如 .0%（仅原图数值确为比例时）"></label><section id="dualAxisFields" hidden><label class="check"><input type="checkbox" id="dualYAxis"> <span id="dualAxisCaption"></span></label><label id="rightYTitleLabel">右 Y 轴标题 / 单位<input id="rightYTitle"></label></section><section id="compositeFields" hidden><label class="check"><input type="checkbox" id="compositeErrors"> 柱系列包含误差棒</label><p class="muted">每个系列选择柱或线；类别位置共用。双轴时分别标定左右 Y 轴，切换当前系列后取点。原有拖动、微调、撤销和核对流程均适用。</p></section><label id="scatterOrientationLabel" hidden>轴方向<select id="scatterOrientation"><option value="x">X 轴类别 · Y 轴连续</option><option value="y">Y 轴类别 · X 轴连续</option></select></label><label id="xTypeLabel">X 轴类型<select id="xType"><option value="quantitative">连续数值</option><option value="ordinal">离散类别</option></select></label><label id="yTypeLabel" hidden>Y 轴类型<select id="yType"></select></label><p id="lineModeNote" class="muted" hidden>折线图支持双连续轴或一个类别轴。各模式分别保存记录、校准和像素位置，切回可继续。</p><p id="areaModeNote" class="muted" hidden>连续数值、离散类别和连续时间模式各自保留标注记录，切回即可继续。</p><label class="check"><input type="checkbox" id="legend"> 原图中存在可读图例</label>
+<section id="barColorSetup" hidden>
+<label class="check"><input type="checkbox" id="enableBarColor"> 启用色标</label>
+</section>
 <section id="bandSettings" hidden>
 <h3>误差类型</h3>
 <div id="bandSeries"></div>
@@ -201,7 +207,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 <button type="button" id="forestSetCount">设置类别位置数</button>
 <div id="forestSeriesSettings" hidden>
 <label>系列区分<select id="forestSeriesMark"><option value="color">颜色</option><option value="shape">形状</option><option value="both">颜色及形状</option></select></label>
-<label class="check"><input id="forestOffset" type="checkbox"> 同类系列纵向错位</label>
+<label class="check"><input id="forestOffset" type="checkbox"> <span>同类系列<span id="forestOffsetDirection">纵向</span>错位</span></label>
 </div>
 <details id="forestGroupSettings" hidden>
 <summary>批量输入分组名称</summary>
@@ -326,25 +332,8 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 <span class="muted">只导出已勾选且有值的项目。取消勾选保留工程中的输入。</span></div>
 </div>
 </section>
-<section id="radarControls" aria-label="极坐标校准" hidden>
-<div class="section-head"><h3>极坐标校准</h3><span id="radarCalibrationStatus" class="muted" role="status"></span></div>
+<section id="radarControls" aria-label="极坐标标注" hidden>
 <div class="assist-controls">
-<label>圆心定位方式<select id="radarCenterMode"><option value="manual">直接取圆心</option><option value="lines">两条径向轴求交点</option></select></label>
-<button type="button" id="radarCenter">定位圆心</button>
-<label>圆心 X<input id="radarCenterX" type="number" step="any"></label>
-<label>圆心 Y<input id="radarCenterY" type="number" step="any"></label>
-<button type="button" id="radarAdjustCenter">应用圆心坐标</button>
-</div><div class="assist-controls">
-<label id="radarScaleLabel" hidden>径向轴<select id="radarScaleType"><option value="linear">线性轴</option><option value="log">对数轴</option></select></label>
-<label class="check"><input type="checkbox" id="radarZero"> 圆心为零刻度</label>
-<button type="button" id="radarTick1">取刻度 1</button><label>刻度 1 数值<input id="radarTickValue1" inputmode="decimal"></label>
-<button type="button" id="radarTick2">取刻度 2</button><label>刻度 2 数值<input id="radarTickValue2" inputmode="decimal"></label>
-</div>
-<p class="muted">多边形网格请选择径向轴与网格的交点。量程填写原图完整范围，取点刻度可位于量程内任意两个已知位置。</p>
-<div class="assist-controls">
-<label>量程下限<input id="radarDomainMin" inputmode="decimal"></label><label>量程上限<input id="radarDomainMax" inputmode="decimal"></label>
-<label class="check"><input type="checkbox" id="radarPercent"> 原图刻度带 %</label>
-</div><div class="assist-controls">
 <label>类别数量<input id="radarCategoryCount" type="number" min="1" step="1"></label>
 <label>系列数量<input id="radarSeriesCount" type="number" min="1" step="1"></label>
 <button type="button" id="radarAnchor">标定首类别方向</button>
@@ -365,7 +354,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 </section>
 <section class="assist-panel" aria-label="连续标注与精度辅助">
 <div class="assist-heading"><strong id="targetHint">选择取点目标</strong><span id="targetProgress" class="badge"></span></div>
-<div class="assist-controls"><label id="errorOrderLabel">误差棒取点顺序<select id="errorOrder"><option value="per-bar">逐柱：数值 → 上界 → 下界</option><option value="passes">分轮：全部数值 → 全部上界 → 全部下界</option></select></label><label id="sequenceLabel">连续标注顺序<select id="sequence"><option value="category">逐类别：类别内依次标各系列</option><option value="series">逐系列：系列内依次标各类别</option><option value="manual">手动选择，不自动切换</option></select></label><button id="nextTarget">下一个待标目标 →</button><button id="skipPercentStack" hidden>跳过缺失系列</button><div id="percentStackEndpoints" class="segmented" role="group" aria-label="当前段端点" hidden><button data-percent-endpoint="start" aria-pressed="false">取段起点</button><button data-percent-endpoint="end" aria-pressed="false">取段终点</button></div><label class="check"><input type="checkbox" id="projections" checked> X / Y 投影线</label><label class="check"><input type="checkbox" id="magnify" checked> 局部放大</label></div>
+<div class="assist-controls"><label id="errorOrderLabel">误差棒取点顺序<select id="errorOrder"><option value="per-bar">逐柱：数值 → 上界 → 下界</option><option value="passes">分轮：全部数值 → 全部上界 → 全部下界</option></select></label><label id="sequenceLabel">连续标注顺序<select id="sequence"><option value="category">逐类别：类别内依次标各系列</option><option value="series">逐系列：系列内依次标各类别</option><option value="manual">手动选择，不自动切换</option></select></label><button id="nextTarget">下一个待标目标 →</button><button id="skipPercentStack" hidden>标空当前行并跳过</button><div id="percentStackEndpoints" class="segmented" role="group" aria-label="当前段端点" hidden><button data-percent-endpoint="start" aria-pressed="false">取段起点</button><button data-percent-endpoint="end" aria-pressed="false">取段终点</button></div><label class="check"><input type="checkbox" id="projections" checked> X / Y 投影线</label><label class="check"><input type="checkbox" id="magnify" checked> 局部放大</label></div>
 <section id="histogramWorkflow" aria-label="直方图连续录入" hidden>
 <div id="histogramOrdinarySetup">
 <div id="histogramBinSetup" class="assist-controls">
@@ -383,7 +372,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 <button id="histogramPrevious">上一步</button>
 <button id="histogramRetake">重测当前项</button>
 <button id="histogramNext">继续下一项</button>
-<button id="histogramSkip">跳过缺失系列</button>
+<button id="histogramSkip">标空当前行并跳过</button>
 <button id="histogramStop">退出连续录入</button>
 <label id="histogramSegmentLabel" hidden>手填当前段统计值<input id="histogramSegmentValue" type="number" min="0" step="any"></label>
 </div>
@@ -437,6 +426,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 <label>参考 2 的已知大小<input id="bubbleRefValue1" type="text" inputmode="decimal"></label><button id="bubbleRefPick1" type="button">测参考 2</button><button id="bubbleRefClear1" type="button">清除参考 2</button><small id="bubbleRefStatus1"></small>
 </div><p id="bubbleScaleStatus" class="muted" role="status"></p>
 </div>
+<span id="bubbleColorHome" hidden></span>
 <section id="bubbleColorCalibration" hidden aria-label="连续颜色校准">
 <div class="assist-controls">
 <label>色标标题（可选）<input id="bubbleColorTitle"></label>
@@ -464,7 +454,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 <section id="forestControls" hidden>
 <div class="assist-controls">
 <label>重测字段<select id="forestMeasureField"><option value="">自动推进</option><option value="value">中心估计值</option><option value="lower">下限</option><option value="upper">上限</option></select></label>
-<button type="button" id="forestSkip">跳过缺失系列</button>
+<button type="button" id="forestSkip">标空当前行并跳过</button>
 </div>
 <div class="assist-controls">
 <label>参考线数值<input id="forestReferenceValue" type="text" inputmode="decimal"></label>
@@ -473,7 +463,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 </div>
 <div class="assist-controls" id="forestReferences"></div>
 <div class="assist-controls">
-<label class="check"><input id="forestReverse" type="checkbox"> X 轴反向（校准后按刻度方向）</label>
+<label class="check"><input id="forestReverse" type="checkbox"> <span><span id="forestReverseAxis">X</span> 轴反向（校准后按刻度方向）</span></label>
 <label>绘图区最小值<input id="forestMin" type="text" inputmode="decimal"></label>
 <label>绘图区最大值<input id="forestMax" type="text" inputmode="decimal"></label>
 <button type="button" id="forestSetDomain">应用量程</button>
@@ -518,7 +508,28 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 <label>组内间距（原图像素）<input id="mosaicSecondaryGap" type="number" min="0" step="any"></label>
 </div></details>
 </section>
-<details id="calibrationPanel"><summary>坐标轴校准 <span id="calibrationStatus">尚未校准</span></summary><p id="categoryAxisNote" class="muted"></p><p id="heatmapCalibrationNote" class="muted" hidden>两个像素框留空时，可直接填写网格两端的真实数值。按画面顺序，X 从左到右，Y 从上到下。也可另取原图上两个已知刻度。</p><div class="calibration-grid" id="axisFields"></div><p class="muted">选择相应刻度按钮后点击原图，再输入该刻度的真实值。像素坐标使用原图尺寸；对数轴必须为正数。反向轴由刻度值和像素顺序自然确定。修改校准后已有测量点会重新计算。</p></details>
+<details id="calibrationPanel"><summary>坐标轴校准 <span id="calibrationStatus">尚未校准</span></summary>
+<section id="radialCalibration" aria-label="径向轴校准" hidden>
+<div class="section-head"><h3>径向轴校准</h3><span id="radarCalibrationStatus" class="muted" role="status"></span></div>
+<div class="assist-controls">
+<label>圆心定位方式<select id="radarCenterMode"><option value="manual">直接取圆心</option><option value="lines">两条径向轴求交点</option></select></label>
+<button type="button" id="radarCenter">定位圆心</button>
+<label>圆心 X<input id="radarCenterX" type="number" step="any"></label>
+<label>圆心 Y<input id="radarCenterY" type="number" step="any"></label>
+<button type="button" id="radarAdjustCenter">应用圆心坐标</button>
+</div><div class="assist-controls">
+<label id="radarScaleLabel" class="check"><input type="checkbox" id="radarScaleType"> 启用对数轴</label>
+<label id="radarBaseLabel" hidden>对数底数<input id="radarBase" inputmode="decimal" placeholder="10" title="大于 0 且不等于 1，也可输入 e"></label>
+<label class="check"><input type="checkbox" id="radarZero"> 圆心为零刻度</label>
+<button type="button" id="radarTick1">取刻度 1</button><label>刻度 1 数值<input id="radarTickValue1" inputmode="decimal"></label>
+<button type="button" id="radarTick2">取刻度 2</button><label>刻度 2 数值<input id="radarTickValue2" inputmode="decimal"></label>
+</div>
+<p class="muted">多边形网格请选择径向轴与网格的交点。量程填写原图完整范围，取点刻度可位于量程内任意两个已知位置。</p>
+<div class="assist-controls">
+<label>量程下限<input id="radarDomainMin" inputmode="decimal"></label><label>量程上限<input id="radarDomainMax" inputmode="decimal"></label>
+<label class="check"><input type="checkbox" id="radarPercent"> 原图刻度带 %</label>
+</div></section>
+<div id="cartesianCalibration"><p id="categoryAxisNote" class="muted"></p><p id="heatmapCalibrationNote" class="muted" hidden>两个像素框留空时，可直接填写网格两端的真实数值。按画面顺序，X 从左到右，Y 从上到下。也可另取原图上两个已知刻度。</p><div class="calibration-grid" id="axisFields"></div><p class="muted">选择相应刻度按钮后点击原图，再输入该刻度的真实值。像素坐标使用原图尺寸；对数轴必须为正数。反向轴由刻度值和像素顺序自然确定。修改校准后已有测量点会重新计算。</p></div></details>
 <section id="percentStackHeightControls" class="assist-panel" aria-labelledby="percentStackHeightTitle" hidden>
 <div class="section-head"><h3 id="percentStackHeightTitle">类别高度</h3><button id="cancelPercentStackHeight" type="button" class="small" hidden>取消取点</button></div>
 <div class="assist-controls"><button id="selectAllPercentStackHeights" type="button" class="small">全选</button><button id="clearPercentStackHeights" type="button" class="small">全不选</button><label class="check"><input type="checkbox" id="percentStackSharedHeight"> 高度一致</label></div>
@@ -674,6 +685,7 @@ python chart-studio-preannotate.py --input-dir ./charts --output-dir ./out --mod
 <dt>F / 1</dt><dd>适应画布 / 原始比例</dd>
 <dt>V / P</dt><dd>选择编辑 / 取点</dd>
 <dt>按住 H</dt><dd>临时隐藏标注、辅助线和数值提示</dd>
+<dt>Ctrl + 左键</dt><dd>折线图取点时在已有标记附近强制落点</dd>
 <dt>Ctrl + 方向键</dt><dd>微调选中像素位置，Shift 为 10 px，Alt + 方向键为 0.1 px</dd>
 </dl><form method="dialog"><button class="primary">关闭</button></form></dialog>
 <!-- STUDIO_LIBRARIES -->

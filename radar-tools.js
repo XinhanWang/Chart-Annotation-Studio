@@ -28,12 +28,12 @@ function radarActiveHint(){
 
 function syncRadarForm(){
   const active=isRadar(p);
-  $('radarControls').hidden=!active;
+  if(active&&$('radialCalibration').hidden)$('calibrationPanel').open=true;
+  $('radialCalibration').hidden=$('radarControls').hidden=!active;
   $('axisTitles').hidden=active;
   document.querySelector('[data-tool="calibrate"]').hidden=active||
     isHeatmap(p)&&!requiredAxes(p).length||isPie(p);
   if(!active)return;
-  $('calibrationPanel').hidden=true;
   const r=p.radar;
   $('radarCenterMode').value=r.centerMode;
   $('radarCenterX').value=r.center?.x??'';
@@ -42,9 +42,10 @@ function syncRadarForm(){
   $('radarTickValue2').value=r.tickValues[1]??'';
   $('radarDomainMin').value=r.domain[0]??'';
   $('radarDomainMax').value=r.domain[1]??'';
-  $('radarDomainMin').disabled=isPolarBar(p);
-  $('radarScaleLabel').hidden=isPolarBar(p);
-  $('radarScaleType').value=radarLog(p)?'log':'linear';
+  $('radarDomainMin').disabled=isPolarBar(p)&&!radarLog(p);
+  $('radarBaseLabel').hidden=!radarLog(p);
+  $('radarBase').value=r.base??10;
+  $('radarScaleType').checked=radarLog(p);
   $('radarZero').disabled=radarLog(p);
   $('radarZero').checked=r.centerZero;
   $('radarTick1').disabled=r.centerZero;
@@ -206,9 +207,15 @@ function bindRadarTools(){
     if(xs.some(raw=>raw==='')||!finite(x)||!finite(y))throw Error('请输入两个有限的圆心坐标');
     p.radar.center={x,y};p.radar.centerPoints=[];recalculateRadar(p);
   },{form:true});
+  $('radarBase').onchange=e=>editLogBase(p.radar,e.target);
   $('radarScaleType').onchange=e=>calibrateChange(()=>{
-    if(isPolarBar(p))return;
-    p.radar.scaleType=e.target.value;
+    const r=p.radar;
+    const type=e.target.checked?'log':'linear';
+    if(isPolarBar(p)&&r.scaleType!==type){
+      if(radarLog(p))r.logMinimum=r.domain[0];
+      r.domain[0]=type==='log'?r.logMinimum??null:0;
+    }
+    r.scaleType=type;
     if(radarLog(p))p.radar.centerZero=false;
     recalculateRadar(p);
   },{form:true});

@@ -59,6 +59,15 @@ async function run(){
         assert.ok(await page.locator('#preview [aria-roledescription="area mark"]').count());
         await page.check('#reviewed');
         assert.deepEqual(await download('#exportGT'),gt);
+        const original=await page.inputValue('#kind');
+        const smooth=original.replace('area_','area_smooth_');
+        const curved={...gt,mark:{type:'area',interpolate:'monotone'}};
+        await page.selectOption('#kind',smooth);
+        await waitGT(curved);
+        await page.check('#reviewed');
+        assert.deepEqual(await download('#exportGT'),curved);
+        await page.selectOption('#kind',original);
+        await waitGT(gt);
       }
       console.log(name+' area: Nominal and Quantitative GT import, SVG and download');
     }
@@ -105,7 +114,12 @@ async function run(){
     await clickPixel(490,312.5);
     await page.waitForFunction(()=>window.chartStudio.snapshot().renderOk);
 
+    const before=(await snapshot()).project;
+    await page.selectOption('#kind','area_smooth_stack');
     const measuredBeforeEdit=(await snapshot()).project;
+    for(const key of ['rows','axes','series','evidence','areaModes'])assert.deepEqual(measuredBeforeEdit[key],before[key]);
+    await page.click('#undo');
+    assert.equal((await snapshot()).project.kind,'area_stack');
     assertMeasurementPrecision(measuredBeforeEdit);
     await page.click('[data-tool="select"]');
     await page.locator('#tableBody tr[data-row="0"] td').first().click();

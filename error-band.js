@@ -19,7 +19,7 @@ function syncLineBounds(project){
   }
 }
 function linePointDone(project,row){
-  return finite(row?.y)&&(hasLineBars(project)&&project.errorFlow==='centers'||
+  return finite(row?.y)&&(project.errorFlow==='centers'||
     requiredBounds(project,row).every(field=>finite(row[field])));
 }
 
@@ -203,7 +203,7 @@ function bindLineErrorControls(){
     const mode=$('errorFlow').value;
     change(()=>{
       p.errorFlow=mode;
-      if(mode==='fill')focusPendingBar();
+      if(mode==='fill')focusPendingBound();
     });
     if(image)setTool('point');
   };
@@ -252,7 +252,7 @@ function toggleBand(index,type){
       throw Error('请先关闭其他系列的误差类型');
     series.errorBand=type==='band';
     series.errorBar=type==='bar';
-    if(!hasLineBars(p))delete p.errorFlow;
+    if(!hasLineErrors(p))delete p.errorFlow;
     p.rows.forEach((row,position)=>{
       if(identity(row)!==series.key)return;
       if(series.errorBar&&(freeSmoothRow(p,row)||p.evidence?.[position]?.role==='curve_sample'))
@@ -260,21 +260,33 @@ function toggleBand(index,type){
       syncBandRow(position);
     });
     selectedHandle='pixel';
+    // Existing centers need a forward pass, not a new center or a reverse scan.
+    if(type!=='none'&&p.errorFlow!=='centers'){
+      const first=p.rows.findIndex(row=>identity(row)===series.key&&finite(row.y)&&!linePointDone(p,row));
+      if(first>=0){
+        p.errorFlow='fill';
+        selected=first;
+        focusPendingBound();
+      }
+    }
   },{form:true});
   if(tool.startsWith('band-'))setTool('select');
 }
 
-function pendingBar(){
+function pendingLineBound(){
+  let fallback=null;
   for(let offset=0;offset<p.rows.length;offset++){
     const index=(Math.max(selected,0)+offset)%p.rows.length,row=p.rows[index];
-    if(!finite(row.y)||selected<0&&!visibleLinePoint(index))continue;
+    if(!finite(row.y))continue;
     const field=requiredBounds(p,row).find(name=>!finite(row[name]));
-    if(field)return {index,field};
+    if(!field)continue;
+    if(selected>=0||visibleLinePoint(index))return {index,field};
+    fallback??={index,field};
   }
-  return null;
+  return fallback;
 }
-function focusPendingBar(){
-  const task=pendingBar();
+function focusPendingBound(){
+  const task=pendingLineBound();
   if(!task)return;
   selected=task.index;
   selectedHandle='pixel';
@@ -328,7 +340,7 @@ function bandTask(){
   if(tool.startsWith('band-'))return {index:selected,field:tool.slice(5)};
   if(previousBarPoint&&p.rows[selected]===previousBarPoint&&identity(previousBarPoint)===assist().series)
     return {index:selected,field:'y'};
-  if(hasLineBars(p)&&p.errorFlow==='fill')return pendingBar();
+  if(p.errorFlow==='fill')return pendingLineBound();
   const target=assist();
   if(!seriesLineError(p,target.series))return null;
   const fixed=lineCategoryAxis(p)&&!freeSmoothPhase(p);
@@ -345,7 +357,9 @@ function syncBandAssist(){
   $('bandControls').hidden=!hasLineErrors(p);
   if(!hasLineErrors(p))return;
   const task=bandTask(),row=p.rows[selected],bars=hasLineBars(p);
-  $('errorFlowLabel').hidden=$('skipLineBar').hidden=!bars;
+  $('errorFlowLabel').hidden=false;
+  $('errorFlow').querySelector('[value="fill"]').textContent=bars?'补充误差棒':'补充误差带';
+  $('skipLineBar').hidden=!bars;
   $('errorFlow').value=p.errorFlow??'point';
   const bounds=visibleLinePoint(selected)?requiredBounds(p,row):[];
   $('skipLineBar').disabled=!bounds.length;
@@ -355,8 +369,10 @@ function syncBandAssist(){
       field!=='y'&&(!finite(row.y)||!bounds.includes(field));
   }
   const label=task?(task.index>=0?'第 '+(task.index+1)+' 行 · ':'')+bandNames[task.field]:
-    bars&&p.errorFlow==='fill'?'没有待补充的误差棒':'当前系列仅测中心值';
+    p.errorFlow==='fill'?(bars?'没有待补充的误差棒':'没有待补充的误差带'):'当前系列仅测中心值';
   $('bandTarget').textContent=label;
+  if(tool==='point'&&p.errorFlow==='fill'&&task&&task.index===selected)
+    $('tableBody').querySelector('tr.selected')?.scrollIntoView({block:'nearest',inline:'nearest',container:'nearest'});
   if(tool==='point'||tool.startsWith('band-')){
     $('hint').textContent=(task?'点击原图：':'')+label+(task&&task.field!=='y'?'（已锁定中心 X）':'');
     $('targetTop').textContent=$('targetHint').textContent+' · '+label;
@@ -429,7 +445,7 @@ function editBandHandle(index,handle,point){
 
 function measureBand(raw){
   const task=bandTask();
-  if(!task)return hasLineBars(p)&&p.errorFlow==='fill';
+  if(!task)return p.errorFlow==='fill';
   const {index,field}=task,retake=tool.startsWith('band-');
   if(index<0&&!retake){
     if(isSmoothLine(p))return false;
@@ -455,13 +471,16 @@ function measureBand(raw){
   if(field!=='y'&&!requiredBounds(p,row).includes(field))throw Error('当前点无需测量此边界');
   const handle=field==='y'?'pixel':field+'Pixel';
   const point=field==='y'&&lineCategoryAxis(p)&&!freeSmoothRow(p,row)?bandPoint(index,raw):raw;
+  const resume=retake&&(p.errorFlow==='fill'||field!=='y'&&!finite(row[field]));
   previousBarPoint=null;
   const ok=change(()=>{
+    if(resume&&p.errorFlow!=='fill'&&(p.errorFlow==='centers'||p.rows.some(other=>other!==row&&finite(other.y)&&!linePointDone(p,other))))
+      p.errorFlow='fill';
     editBandHandle(index,handle,point);
     selected=index;selectedHandle=handle;
-    if(!retake&&p.errorFlow!=='fill'&&row._categoryKey&&linePointDone(p,row)&&assist().sequence!=='manual')nextTarget();
+    if((!retake||resume)&&p.errorFlow!=='fill'&&row._categoryKey&&linePointDone(p,row)&&assist().sequence!=='manual')nextTarget();
   });
-  if(ok&&retake)setTool('select');
+  if(ok&&retake)setTool(resume?'point':'select');
   return true;
 }
 

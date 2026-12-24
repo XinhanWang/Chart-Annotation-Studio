@@ -206,6 +206,17 @@ const forest = importAiPreannotation({
 assert.deepEqual(errorsOf(forest.project), []);
 assert.equal(forest.project.rows[0].value, 1.5);
 makeSpec(forest.project);
+const verticalForestInput = importAiPreannotation({
+  format: 'chart-studio-preannotation', version: 1, coord_space: 'norm1000', supported: true,
+  kind: 'forest_v_grouped',
+  axes: { y: { type: 'linear', p1: [100, 900], v1: 0, p2: [100, 100], v2: 8 } },
+  forest: { references: [{ px: [500, 800] }] },
+  data: [{ category:'A', group:'G', px:[500,500], lower_px:[450,700], upper_px:[550,300] }]
+}, { imageWidth: 1000, imageHeight: 1000 }).project;
+assert.deepEqual(errorsOf(verticalForestInput), []);
+assert.equal(verticalForestInput.forest.references[0].value,1);
+assert.equal(verticalForestInput.evidence[0].upperPixel.x,500);
+assert.equal(makeSpec(verticalForestInput).data.values[0].lower,2);
 
 // 10. Queue filename matching (exact, basename, stem)
 const fakeQueue = [{ id: '1', name: 'folder/Chart_01.png' }, { id: '2', name: 'page-abc(box_1).png' }];

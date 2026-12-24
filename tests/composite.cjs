@@ -1,7 +1,7 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const html=fs.readFileSync('index.html','utf8'),ctx=vm.createContext({console,setTimeout,clearTimeout,performance,structuredClone,TextEncoder});
 for(const [,s]of html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g))if(s.includes('.vega={}')||s.includes('.vegaLite={}'))vm.runInContext(s,ctx);
-vm.runInContext(fs.readFileSync('studio.js','utf8').split('const $=id=>')[0]+';globalThis.api={defaultProject,makeSpec,importSpec,validate,renderSpec,renameObject,measurementAxis};',ctx);
+vm.runInContext(html.split('<script type="module">')[1].split('const $=id=>')[0]+';globalThis.api={defaultProject,makeSpec,importSpec,validate,renderSpec,renameObject,measurementAxis};',ctx);
 const a=ctx.api,plain=x=>JSON.parse(JSON.stringify(x));
 const rows=spec=>[...spec.data.values,...(spec.layer.at(-1)?.data?.values??[])];
 let checks=0;function check(name,fn){fn();console.log('PASS',name);checks++;}

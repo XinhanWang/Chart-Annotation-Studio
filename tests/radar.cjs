@@ -137,3 +137,20 @@ test('tiny scientific radial scales keep nonzero Precision V2 measurements',()=>
   api.recalculateRadar(p);
   assert.equal(p.rows[0].value,2.346e-21);
 });
+
+for(const [kind,original] of cases)test(kind+' logarithmic radial measurement and preview',async()=>{
+  const gt=plain(original);
+  gt.encoding.y.scale={type:'log',base:2,domain:[1,128]};
+  const p=api.importSpec(gt);
+  Object.assign(p.radar,{center:{x:0,y:0},tickPoints:[{x:10,y:0},{x:70,y:0}],tickValues:[2,128]});
+  const axis=api.radarCalibration(p);
+  assert.equal(axis.type,'log');
+  assert.equal(axis.base,2);
+  p.evidence=[{pixel:{x:40,y:0}}];
+  api.recalculateRadar(p);
+  assert.equal(p.rows[0].value,16);
+  const out=api.makeSpec(p);
+  assert.deepEqual(plain(out.encoding.y.scale),gt.encoding.y.scale);
+  const view=new vega.View(vega.parse(plain(api.renderSpec(out,p))),{renderer:'none'});
+  try{assert.doesNotMatch(await view.toSVG(),/NaN|Infinity/);}finally{view.finalize();}
+});
