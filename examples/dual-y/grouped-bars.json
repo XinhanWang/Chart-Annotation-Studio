@@ -1,0 +1,122 @@
+{
+  "data": {
+    "values": [
+      {
+        "category": "A",
+        "value": 20,
+        "series": "销售额"
+      },
+      {
+        "category": "A",
+        "value": 10,
+        "series": "成本"
+      },
+      {
+        "category": "B",
+        "value": 35,
+        "series": "销售额"
+      },
+      {
+        "category": "B",
+        "value": 25,
+        "series": "成本"
+      },
+      {
+        "category": "C",
+        "value": 50,
+        "series": "销售额"
+      },
+      {
+        "category": "C",
+        "value": 40,
+        "series": "成本"
+      }
+    ]
+  },
+  "encoding": {
+    "x": {
+      "field": "category",
+      "type": "nominal",
+      "sort": null
+    },
+    "y": {
+      "field": "value",
+      "type": "quantitative",
+      "title": "金额"
+    },
+    "xOffset": {
+      "field": "series",
+      "type": "nominal",
+      "sort": [
+        "销售额",
+        "增长率",
+        "成本"
+      ]
+    },
+    "color": {
+      "field": "series",
+      "type": "nominal",
+      "sort": null
+    }
+  },
+  "layer": [
+    {
+      "mark": {
+        "type": "bar"
+      }
+    },
+    {
+      "data": {
+        "values": [
+          {
+            "category": "A",
+            "value": 0.3,
+            "series": "增长率"
+          },
+          {
+            "category": "B",
+            "value": 0.45,
+            "series": "增长率"
+          },
+          {
+            "category": "C",
+            "value": 0.6,
+            "series": "增长率"
+          }
+        ]
+      },
+      "mark": {
+        "type": "bar"
+      },
+      "encoding": {
+        "y": {
+          "field": "value",
+          "type": "quantitative",
+          "title": "增长率",
+          "axis": {
+            "format": ".4~p"
+          }
+        }
+      }
+    }
+  ],
+  "resolve": {
+    "scale": {
+      "y": "independent"
+    }
+  },
+  "usermeta": {
+    "table_export": {
+      "tables": [
+        {
+          "id": "left_y",
+          "path": "/data/values"
+        },
+        {
+          "id": "right_y",
+          "path": "/layer/1/data/values"
+        }
+      ]
+    }
+  }
+}

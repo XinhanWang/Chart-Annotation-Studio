@@ -9,9 +9,9 @@ function barColorObservation(project,index){
   return {...result,source:finite(result.value)?(sample.manual?'重取匹配':'自动匹配'):'待补充'};
 }
 
-function sampleBarInterior(read,project,point){
+function sampleBarInterior(read,project,point,key){
   const axis=valueAxis(project),cross=axis==='x'?'y':'x';
-  const end=point[axis],scale=pixelCalibration(end,project.axes[axis]);
+  const end=point[axis],scale=pixelCalibration(end,project.axes[measurementAxis(project,key)]);
   const low=Math.min(scale.v1,scale.v2),high=Math.max(scale.v1,scale.v2);
   const baseline=valueToPixel(Math.max(low,Math.min(high,0)),scale);
   const value=pixelToValue(end,scale);
@@ -58,7 +58,7 @@ function captureBarColor(row,evidence,point,manual=false){
   if(!barColorActive(p)||!image||!manual&&(finite(row.color)||evidence.barColor?.manual))return;
   try{
     const read=imagePixelReader(image);
-    evidence.barColor=manual?sampleBubbleColor(read,point,0,true):sampleBarInterior(read,p,point);
+    evidence.barColor=manual?sampleBubbleColor(read,point,0,true):sampleBarInterior(read,p,point,identity(row));
   }catch(error){
     evidence.barColor={problem:'无法可靠取色，请重新取色或手填'};
   }

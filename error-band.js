@@ -34,7 +34,7 @@ function validateLineErrors(project,issue){
     if(requiredBounds(project,row).length){
       if(!finite(row.lower)||!finite(row.upper))issue('error',prefix+(bars?'请补充误差棒所需的边界':'请填写完整的误差带上下界'));
       else if(finite(row.y)&&row.lower<=row.upper){
-        const round=value=>quantizeMeasurement(value,{percent:percentLabels(project,'y'),computed:true});
+        const round=value=>quantizeMeasurement(value,{percent:percentLabels(project,measurementAxis(project,key)),computed:true});
         if(round(row.y)<round(row.lower)||round(row.y)>round(row.upper))
           issue('warning',prefix+'中心值超出误差区间，请核对原图和舍入误差');
       }
@@ -70,6 +70,20 @@ function makeLineErrorSpec(project,observation){
     return observation(orderRow(row),source);
   });
   const bars=hasLineBars(project);
+  if(hasSeriesAxes(project)){
+    if(!spec.layer.some(b=>(b.data??spec.data).values.some(r=>finite(r.lower))))return spec;
+    for(const branch of spec.layer){
+      const rows=(branch.data??spec.data).values;
+      if(!rows.some(row=>finite(row.lower)))continue;
+      const line={mark:branch.mark};
+      delete branch.mark;
+      const interval=bars?{mark:{type:'errorbar'},encoding:{y:{field:'lower',type:'quantitative'},y2:{field:'upper'}}}:
+        {mark:{...line.mark,type:'area'},encoding:{y:{field:'upper',type:'quantitative',stack:null},y2:{field:'lower'}}};
+      delete interval.mark.point;
+      branch.layer=bars?[line,interval]:[interval,line];
+    }
+    return spec;
+  }
   if(bars&&!spec.data.values.some(row=>finite(row.lower)))return spec;
   const {y,...shared}=spec.encoding;
   const curve=isSmoothLine(project)?{interpolate:'monotone'}:{};
@@ -210,7 +224,7 @@ function bindLineErrorControls(){
 }
 function syncBandForm(){
   $('bandSettings').hidden=!canLineError(p);
-  $('dualYAxis').disabled=!!hasLineErrors(p);
+  $('dualYAxis').disabled=false;
   if(!canLineError(p))return;
   $('lineBarBulk').hidden=!hasLineBars(p);
   $('bandSeries').innerHTML=p.series.map((series,index)=>{
@@ -421,7 +435,7 @@ function alignBandPixels(evidence){
 function editBandHandle(index,handle,point){
   const row=p.rows[index],evidence=(p.evidence??=[])[index]??={};
   if(handle==='pixel'){
-    delete evidence.xPixel;delete evidence.manualX;
+    delete evidence.xPixel;delete evidence.manualX;delete evidence.manualY;
     if(freeSmoothRow(p,row))editSmoothFreePoint(index,point);
     else{
       const data=measureAt(point,index);
@@ -433,10 +447,11 @@ function editBandHandle(index,handle,point){
     clearMeasuredField(row,'y');clearMeasuredField(row,'x');
     alignBandPixels(evidence);
   }else{
-    requireAxisCalibration('y');
+    const axis=measurementAxis(p,identity(row));
+    requireAxisCalibration(axis);
     const field=handle==='upperPixel'?'upper':'lower';
     const locked=bandPoint(index,point);
-    row[field]=measureProjectAxis(p,'y',locked.y);
+    row[field]=measureProjectAxis(p,axis,locked.y);
     clearMeasuredField(row,field);
     evidence[handle]=locked;
   }
