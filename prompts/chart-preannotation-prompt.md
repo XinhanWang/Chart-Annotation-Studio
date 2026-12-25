@@ -130,11 +130,13 @@ Chart-Annotation-Studio **仅支持单面板（single-panel）二维科学图表
 
 ### 各类图表 `data` 与专用字段说明
 
-`scatter_line` 顶层只写共享标题、坐标空间、`axes` 和图例是否共用颜色 `shared_color`。分别输出 `points`（`scatter_1` 或 `scatter_n`）和 `lines`（`line_1` 或 `line_n`），各含 `kind`、`legend`、`series`、`data`。沿用数值轴散点和折线取点格式。各层 `mapping` 可选 `color`、`both`，或散点的 `shape`、曲线的 `strokeDash`。逐条保留图例原名，不自动添加 Fit。每条曲线在 `lines.series` 中按 `{"name":"原名","curve_type":"monotone"}` 指定类型，直线 `straight` 仅取两端点，折线 `linear` 按顺序取转折点，平滑曲线 `monotone` 按 X 单向采样。无图例单曲线可直接写 `lines.curve_type`。反向轴保留实际刻度值，不拟合。双 Y 轴或置信区间标记不支持。
+双 Y 轴在顶层设置 `dual_y: true`、`right_y_title` 和右轴校准 `axes.r`，系列对象用 `y_axis` 指定 `left` 或 `right`。适用于多系列普通与平滑折线、多系列散点（含类别 X）、纵向多系列分组柱及其误差棒子类，以及以下复合图。柱线和直方图复合图的柱统一使用顶层 `bar_axis`，默认左轴。复合图曲线默认右轴。多系列折线的系列对象可用 `error_type` 选择 `bar` 或 `band`，同图不混用。用 `lower_px`、`upper_px` 记录实际边界点，有明确标签时用 `lower`、`upper`。无误差棒的点省略边界。
+
+`scatter_line` 顶层写共享标题、坐标空间、`axes` 和图例是否共用颜色 `shared_color`。分别输出 `points`（`scatter_1` 或 `scatter_n`）和 `lines`（`line_1` 或 `line_n`），各含 `kind`、`legend`、`series`、`data`。沿用数值轴散点和折线取点格式。各层 `mapping` 可选 `color`、`both`，或散点的 `shape`、曲线的 `strokeDash`。逐条保留图例原名，不自动添加 Fit。每条曲线在 `lines.series` 中按 `{"name":"原名","curve_type":"monotone"}` 指定类型，直线 `straight` 仅取两端点，折线 `linear` 按顺序取转折点，平滑曲线 `monotone` 按 X 单向采样。无图例单曲线可直接写 `lines.curve_type`。反向轴保留实际刻度值，不拟合。置信区间标记不支持。
 
 `histogram_line` 将标题、坐标空间和 `axes` 放在顶层，省略顶层 `series` 和 `data`。分别输出 `bars`、`lines` 对象，每个对象独立包含 `kind`、`legend`、`series` 和 `data`，字段沿用对应子类规则。仅在原图共用图例时设置顶层 `shared_color: true`。
 - `bars.kind` 选 `histogram_v_1`、`histogram_v_n` 或 `histogram_v_stack`。保留真实分箱边界、空箱和间隙。
-- `lines.kind` 选 `line_1`、`line_n`、`line_smooth_1` 或 `line_smooth_n`。每条曲线按 X 单向取点，无需对齐分箱中心。不拟合函数或还原原始样本。遇到双 Y 轴、回走或闭合曲线时标为不支持。
+- `lines.kind` 选 `line_1`、`line_n`、`line_smooth_1` 或 `line_smooth_n`。每条曲线按 X 单向取点，无需对齐分箱中心。不拟合函数或还原原始样本。遇到回走或闭合曲线时标为不支持。
 
 
 1. **柱状图 / 误差棒柱状图 / 柱线复合图**（`barv_*`, `barh_*`, `*_error`, `barline_n`）：

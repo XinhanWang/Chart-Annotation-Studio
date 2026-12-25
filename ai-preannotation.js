@@ -184,6 +184,7 @@ function aiApplyAxes(proj, raw, geom, warnings) {
     if (!spec || !proj.axes[axis]) continue;
     const cal = proj.axes[axis];
     if (spec.type === 'log' || spec.type === 'linear') cal.type = spec.type;
+    if (cal.type==='log'&&spec.base!==undefined) cal.base=checkedLogBase(spec.base);
     if (spec.percent === true) {
       (proj.percentLabels ??= {})[axis] = true;
     }
@@ -256,7 +257,12 @@ function aiBuildSeriesAndCategories(proj, raw) {
     };
     if (isComposite(proj)) obj.role = s.role === 'line' ? 'line' : 'bar';
     if (hasLayerOrder(proj)) obj.stackOrder = i;
-    if (supportsSeriesAxes(proj)) obj.yAxis = s.yAxis === 'right' ? 'right' : 'left';
+    if (supportsSeriesAxes(proj)) obj.yAxis = s.yAxis ?? seriesSide(proj,obj);
+    if (isLine(proj)&&!proj._axisPart) {
+      const type=raw.series?.[i]?.error_type??raw.error_type;
+      if(type==='band')obj.errorBand=true;
+      if(type==='bar')obj.errorBar=true;
+    }
     return obj;
   });
 
@@ -345,7 +351,7 @@ function aiLooksLikeSmoothTime(val) {
   }
 }
 
-function importAiPreannotation(raw, { imageWidth, imageHeight, imageElement } = {}) {
+function importAiPreannotation(raw, { imageWidth, imageHeight, imageElement, axisPart } = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw Error('预标注内容必须是一个 JSON 对象');
   }
@@ -370,12 +376,12 @@ function importAiPreannotation(raw, { imageWidth, imageHeight, imageElement } = 
   if (!rawKind) throw Error('预标注 JSON 缺少 kind（图表类型）');
   if(rawKind==='histogram_line'||rawKind==='scatter_line'){
     const scatter=rawKind==='scatter_line',first=scatter?raw.points:raw.bars;
-    if(!(scatter?pointKinds:histogramLineKinds).includes(first?.kind)||!curveKinds.includes(raw.lines?.kind)||
-        raw.dual_y||raw.dualYAxis||raw.axes?.r)throw Error('请指定两层类型并共用连续数值 X、Y 轴');
-    const parts=[first,raw.lines].map(({kind,data,series,legend})=>
-      importAiPreannotation({...raw,kind,data,series,legend,x_type:'quantitative',y_type:'quantitative'},
-        {imageWidth,imageHeight,imageElement}));
+    if(!(scatter?pointKinds:histogramLineKinds).includes(first?.kind)||!curveKinds.includes(raw.lines?.kind))throw Error('请指定两层类型并共用连续 X 轴');
+    const parts=[first,raw.lines].map(({kind,data,series,legend},index)=>
+      importAiPreannotation({...raw,kind,data,series,legend,x_type:scatter?raw.x_type??'quantitative':'quantitative',y_type:'quantitative'},
+        {imageWidth,imageHeight,imageElement,axisPart:index?'curve':'base'}));
     const [base,lines]=parts.map(part=>part.project);
+    delete base._axisPart;delete lines._axisPart;
     if(scatter){
       base.seriesMapping=first.mapping??'color';
       lines.seriesMapping=raw.lines.mapping??'color';
@@ -427,6 +433,7 @@ function importAiPreannotation(raw, { imageWidth, imageHeight, imageElement } = 
   }
 
   const proj = fresh(initKind, xType, yType);
+  if(axisPart)proj._axisPart=axisPart;
   proj.title = typeof raw.title === 'string' ? raw.title : '';
   proj.xTitle = typeof (raw.x_title ?? raw.xTitle) === 'string' ? (raw.x_title ?? raw.xTitle) : '';
   proj.yTitle = typeof (raw.y_title ?? raw.yTitle) === 'string' ? (raw.y_title ?? raw.yTitle) : '';
@@ -435,6 +442,7 @@ function importAiPreannotation(raw, { imageWidth, imageHeight, imageElement } = 
 
   if ((isComposite(proj) || supportsSeriesAxes(proj)) && (raw.dual_y === true || raw.dualYAxis === true || raw.axes?.r)) {
     proj.dualYAxis = true;
+    if(isComposite(proj)||isHistogram(proj))proj.barAxis=raw.bar_axis??raw.bars?.y_axis??'left';
     proj.axes.r ??= newRightAxis();
     proj.rightYTitle = typeof (raw.right_y_title ?? raw.rightYTitle) === 'string' ? (raw.right_y_title ?? raw.rightYTitle) : '';
   }
@@ -929,6 +937,25 @@ function aiImportLineOrScatter(proj, raw, geom, warnings) {
       ev.role = 'transcribed';
       ev.source = 'ai_printed_label';
     }
+    if (proj.dualYAxis&&ev.pixel&&aiParseNumber(item.y).hasValue) ev.manualY=true;
+    if (proj.dualYAxis&&ev.pixel&&aiParseNumber(item.x).hasValue&&!discreteAxis&&!temporalAxis) ev.manualX=true;
+    if (seriesLineError(proj,ser.key)) {
+      const axis=measurementAxis(proj,ser.key);
+      for (const field of ['lower','upper']) {
+        const parsed=aiParseNumber(item[field]),point=geom.toPoint(item[field+'_px']);
+        if(parsed.hasValue){
+          row[field]=parsed.value;
+          if(parsed.isPercent)aiMarkPercentCell(proj,row,field,axis);
+        }else if(point){
+          ev[field+'Pixel']={...point,x:pt?.x??point.x};
+          if(proj.axes[axis]?.calibrated)row[field]=measureProjectAxis(proj,axis,point.y);
+        }
+      }
+      if(ser.errorBar){
+        const has=field=>finite(row[field])||ev[field+'Pixel'];
+        row._barSide=item.error_side??(has('lower')?has('upper')?'both':'lower':has('upper')?'upper':'none');
+      }
+    }
     if (isLine(proj) && finite(item.path_order)) row.path_order = item.path_order;
     proj.rows.push(row);
     proj.evidence.push(ev);
@@ -1277,7 +1304,7 @@ function aiImportHistogram(proj, raw, geom, warnings) {
   aiBuildSeriesAndCategories(proj, raw);
   aiApplyAxes(proj, raw, geom, warnings);
   const binAxis = isHorizontal(proj) ? 'y' : 'x';
-  const valAxis = isHorizontal(proj) ? 'x' : 'y';
+  const valAxis = measurementAxis(proj),coordinate=valueAxis(proj);
   const stacked = isHistogramStack(proj);
   const dataArr = Array.isArray(raw.data) ? raw.data : [];
 
@@ -1308,15 +1335,15 @@ function aiImportHistogram(proj, raw, geom, warnings) {
       if (sPt) ev.valueStartPixel = sPt;
       if (ePt) ev.valueEndPixel = ePt;
       if (sPt && ePt && proj.axes[valAxis]?.calibrated) {
-        const sVal = measureProjectAxis(proj, valAxis, sPt[valAxis]);
-        const eVal = measureProjectAxis(proj, valAxis, ePt[valAxis]);
+        const sVal = measureProjectAxis(proj, valAxis, sPt[coordinate]);
+        const eVal = measureProjectAxis(proj, valAxis, ePt[coordinate]);
         row.value = stackAmount(proj, decimalDifference(eVal, sVal));
       }
     } else {
       const vPt = geom.toPoint(item.value_px ?? item.px);
       if (vPt) {
         ev.valuePixel = vPt;
-        if (proj.axes[valAxis]?.calibrated) row.value = measureProjectAxis(proj, valAxis, vPt[valAxis]);
+        if (proj.axes[valAxis]?.calibrated) row.value = measureProjectAxis(proj, valAxis, vPt[coordinate]);
       }
     }
     proj.rows.push(row);
