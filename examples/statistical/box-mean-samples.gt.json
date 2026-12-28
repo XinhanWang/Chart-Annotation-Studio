@@ -1,0 +1,215 @@
+{
+  "data": {
+    "values": [
+      {
+        "category": "A",
+        "series": "Group1",
+        "lower": 2,
+        "q1": 5,
+        "median": 8,
+        "q3": 12,
+        "upper": 16,
+        "mean": 9.5
+      },
+      {
+        "category": "A",
+        "series": "Group2",
+        "lower": 3,
+        "q1": 6,
+        "median": 10,
+        "q3": 13,
+        "upper": 17
+      },
+      {
+        "category": "B",
+        "series": "Group1",
+        "lower": 4,
+        "q1": 7,
+        "median": 11,
+        "q3": 15,
+        "upper": 21,
+        "mean": 12
+      },
+      {
+        "category": "B",
+        "series": "Group2",
+        "lower": 3,
+        "q1": 6,
+        "median": 9,
+        "q3": 12,
+        "upper": 15
+      }
+    ]
+  },
+  "title": "响应时间分布",
+  "encoding": {
+    "x": {
+      "field": "category",
+      "type": "nominal",
+      "sort": null,
+      "title": "场景"
+    },
+    "xOffset": {
+      "field": "series",
+      "type": "nominal",
+      "sort": null
+    },
+    "color": {
+      "field": "series",
+      "type": "nominal",
+      "sort": null
+    }
+  },
+  "layer": [
+    {
+      "mark": {
+        "type": "rule"
+      },
+      "encoding": {
+        "y": {
+          "field": "lower",
+          "type": "quantitative",
+          "title": "响应时间 (ms)"
+        },
+        "y2": {
+          "field": "upper"
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "bar"
+      },
+      "encoding": {
+        "y": {
+          "field": "q1",
+          "type": "quantitative"
+        },
+        "y2": {
+          "field": "q3"
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "tick"
+      },
+      "encoding": {
+        "y": {
+          "field": "median",
+          "type": "quantitative"
+        }
+      }
+    },
+    {
+      "data": {
+        "values": [
+          {
+            "category": "A",
+            "series": "Group1",
+            "value": 22
+          },
+          {
+            "category": "B",
+            "series": "Group1",
+            "value": 26
+          }
+        ]
+      },
+      "mark": {
+        "type": "point"
+      },
+      "encoding": {
+        "y": {
+          "field": "value",
+          "type": "quantitative"
+        }
+      }
+    },
+    {
+      "data": {
+        "values": [
+          {
+            "category": "A",
+            "series": "Group1",
+            "sample": 5
+          },
+          {
+            "category": "A",
+            "series": "Group1",
+            "sample": 5
+          },
+          {
+            "category": "A",
+            "series": "Group1",
+            "sample": 8
+          },
+          {
+            "category": "A",
+            "series": "Group1",
+            "sample": 12
+          },
+          {
+            "category": "A",
+            "series": "Group1",
+            "sample": 19
+          },
+          {
+            "category": "A",
+            "series": "Group2",
+            "sample": 6
+          },
+          {
+            "category": "A",
+            "series": "Group2",
+            "sample": 10
+          },
+          {
+            "category": "A",
+            "series": "Group2",
+            "sample": 13
+          }
+        ]
+      },
+      "mark": {
+        "type": "point"
+      },
+      "encoding": {
+        "y": {
+          "field": "sample",
+          "type": "quantitative"
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "point",
+        "shape": "cross"
+      },
+      "encoding": {
+        "y": {
+          "field": "mean",
+          "type": "quantitative"
+        }
+      }
+    }
+  ],
+  "usermeta": {
+    "table_export": {
+      "tables": [
+        {
+          "id": "box_plot_summaries",
+          "path": "/data/values"
+        },
+        {
+          "id": "outliers",
+          "path": "/layer/3/data/values"
+        },
+        {
+          "id": "samples",
+          "path": "/layer/4/data/values"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,146 @@
+{
+  "title": "年度变化",
+  "data": {
+    "values": [
+      {
+        "x": 2001,
+        "y": 75,
+        "baseline": 0,
+        "series": "甲"
+      },
+      {
+        "x": 2002,
+        "y": 80,
+        "baseline": 0,
+        "series": "甲"
+      },
+      {
+        "x": 2003,
+        "y": -85,
+        "baseline": 0,
+        "series": "甲"
+      },
+      {
+        "x": 2004,
+        "y": 5,
+        "baseline": 0,
+        "series": "甲"
+      },
+      {
+        "x": 2001,
+        "y": 90,
+        "baseline": 0,
+        "series": "乙"
+      },
+      {
+        "x": 2002,
+        "y": 95,
+        "baseline": 0,
+        "series": "乙"
+      },
+      {
+        "x": 2003,
+        "y": -70,
+        "baseline": 0,
+        "series": "乙"
+      },
+      {
+        "x": 2004,
+        "y": 20,
+        "baseline": 0,
+        "series": "乙"
+      }
+    ]
+  },
+  "encoding": {
+    "x": {
+      "field": "x",
+      "type": "quantitative",
+      "title": "时间"
+    },
+    "y": {
+      "field": "y",
+      "type": "quantitative",
+      "title": "观测值",
+      "stack": null
+    }
+  },
+  "layer": [
+    {
+      "mark": {
+        "type": "area"
+      },
+      "encoding": {
+        "y2": {
+          "field": "baseline"
+        },
+        "color": {
+          "field": "series",
+          "type": "nominal",
+          "sort": null
+        }
+      }
+    },
+    {
+      "data": {
+        "values": [
+          {
+            "x": 2001,
+            "y": 52,
+            "series": "预测"
+          },
+          {
+            "x": 2001,
+            "y": 52,
+            "series": "目标"
+          },
+          {
+            "x": 2003,
+            "y": -45,
+            "series": "预测"
+          },
+          {
+            "x": 2003,
+            "y": -45,
+            "series": "目标"
+          },
+          {
+            "x": 2004,
+            "y": 30,
+            "series": "预测"
+          },
+          {
+            "x": 2004,
+            "y": 30,
+            "series": "目标"
+          }
+        ]
+      },
+      "mark": {
+        "type": "line",
+        "interpolate": "monotone"
+      },
+      "encoding": {
+        "stroke": {
+          "field": "series",
+          "type": "nominal",
+          "sort": null
+        }
+      }
+    }
+  ],
+  "usermeta": {
+    "table_export": {
+      "tables": [
+        {
+          "id": "areas",
+          "path": "/data/values"
+        },
+        {
+          "id": "lines",
+          "path": "/layer/1/data/values"
+        }
+      ]
+    }
+  }
+}

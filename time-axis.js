@@ -81,7 +81,9 @@ function smoothTimeProfile(cal){
     anchor>=3?(base<0?5:base):0)};
 }
 
-function smoothTimeProjection(p){
+// A shared X axis needs one precision decision, even when the layers are
+// sampled independently. Keep the base layer first regardless of editor focus.
+function smoothTimeProjection(p,curve){
   const axis=smoothTimeAxis(p),samples=[],series=new Map();
   // Independent points and area boundaries can coincide. Only refine precision
   // when different UTC positions collapse to the same display value.
@@ -89,7 +91,7 @@ function smoothTimeProjection(p){
   let family,profile;
   if(!strict&&p.axes[axis]?.calibrated&&p.axes[axis].timeLabels)
     family=smoothTimeProfile(p.axes[axis]).family;
-  for(const row of p.rows){
+  for(const row of curve?[...p.rows,...curve.rows]:p.rows){
     if(!present(row[axis]))continue;
     const parsed=parseSmoothTime(row[axis]);
     if(family&&family!==parsed.family)throw Error('同一个时间轴须统一使用含年日期、不含年日期或时刻');
@@ -122,9 +124,28 @@ function smoothTimeProjection(p){
   throw Error('同一系列的时间采样位置重合，请调整或删除重合的观测');
 }
 
-function refreshSmoothTime(p){
+function refreshSmoothTime(p,curve){
   const axis=smoothTimeAxis(p);
-  for(const [row,entry] of smoothTimeProjection(p))row[axis]=entry.label;
+  for(const [row,entry] of smoothTimeProjection(p,curve))row[axis]=entry.label;
+}
+
+// Only export copies lose their pixel-derived timestamps. This prevents
+// downstream single-layer builders from coarsening the shared labels again.
+function finalizeLayerTimes(base,curve){
+  if(base.xType!=='temporal')return;
+  refreshSmoothTime(base,curve);
+  for(const layer of [base,curve])for(const row of layer.rows)delete row._smoothTime;
+}
+
+function syncEditorTimes(project){
+  if(!smoothTimeAxis(project))return;
+  try{
+    if(isScatterLine(project)||isAreaLine(project))refreshSmoothTime(...pairedLayers(project));
+    else refreshSmoothTime(project);
+  }catch{
+    // Projection is atomic. Keep incomplete inputs editable while validate()
+    // reports incompatible dates or missing calibration in the issues panel.
+  }
 }
 
 function measuredSmoothTime(project,axis,pixel){
