@@ -1,6 +1,6 @@
 // The editor stores calibration once, but each layer owns stable series objects.
 function seriesSide(project,series){
-  if(isHistogram(project)||isComposite(project)&&series?.role==='bar')return project.barAxis??'left';
+  if(isArea(project)||isHistogram(project)||isComposite(project)&&series?.role==='bar')return project.barAxis??'left';
   return series?.yAxis??(isComposite(project)&&series?.role==='line'||(project.layerPeer||project._axisPart)&&isLine(project)?'right':'left');
 }
 function dualParts(q){
@@ -18,7 +18,7 @@ function dualIssues(q){
       const axis=measurementAxis(part,identity(row)),cal=q.axes[axis],ev=part.evidence?.[i];
       const value=isHistogram(part)||isBar(part)?row.value:row.y;
       if(finite(value))used.add(axis);
-      if(cal?.type==='log'&&[value,row.lower,row.upper].some(v=>finite(v)&&v<=0)&&
+      if(cal?.type==='log'&&[value,row.lower,row.upper,isArea(part)?row.baseline:null].some(v=>finite(v)&&v<=0)&&
           !(isHistogramStack(part)&&value===0))error('第 '+(i+1)+' 行的对数轴观测须大于零');
       if(!cal?.calibrated&&hasYPixels(ev))
         error('请先校准'+axisDisplayName(part,axis));
@@ -101,6 +101,7 @@ function dualGroupSpec(p,observe){
     delete first.data;
     const field=composite?'value':histogram?first.encoding.y.field:'y';
     const y=dualEncoding(p,axis,field);
+    if(isAreaLine(p)&&marks.some(n=>markType(n.mark)==='area'))y.stack=null;
     if(histogram){
       const stack=first.encoding.y.stack;
       if(stack==='zero'&&marks.length>1){
@@ -145,7 +146,7 @@ function dualTableMetadata(spec){
     if(node.data){
       const rows=node.data.values,r=rows[0];
       const mark=(node===spec?spec.layer[0]:node);
-      const role=r.series_role??('bin_start' in r?'bars':markType(mark.layer?.[0]?.mark??mark.mark)==='point'?'points':'lines');
+      const role=r.series_role??('baseline' in r?'areas':'bin_start' in r?'bars':markType(mark.layer?.[0]?.mark??mark.mark)==='point'?'points':'lines');
       tables.push({id:side+'_'+role,path:path+'/data/values'});
     }
     node.layer?.forEach((child,i)=>visit(child,path+'/layer/'+i,path?side:i?'right':'left'));

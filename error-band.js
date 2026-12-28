@@ -209,15 +209,15 @@ function setBarSides(indices,side){
   });
 }
 function bindLineErrorControls(){
-  $('bandSeries').onchange=event=>toggleBand(Number(event.target.dataset.bandSeries),event.target.value);
+  $('bandSeries').onchange=event=>(canScatterErrors(p)?setScatterMode:toggleBand)(Number(event.target.dataset.bandSeries),event.target.value);
   $('bulkBarSide').innerHTML=sideOptions('both');
   $('applyBarSide').onclick=()=>setBarSides(p.rows.map((_,i)=>i),$('bulkBarSide').value);
-  $('skipLineBar').onclick=()=>setBarSides([selected],'none');
+  $('skipLineBar').onclick=()=>hasScatterErrors(p)?change(()=>scatterAxes(p).forEach(a=>setScatterSide(selected,a,'none'))):setBarSides([selected],'none');
   $('errorFlow').onchange=()=>{
     const mode=$('errorFlow').value;
     change(()=>{
       p.errorFlow=mode;
-      if(mode==='fill')focusPendingBound();
+      if(mode==='fill'&&!canScatterErrors(p))focusPendingBound();
     });
     if(image)setTool('point');
   };
@@ -225,6 +225,10 @@ function bindLineErrorControls(){
 function syncBandForm(){
   $('bandSettings').hidden=!canLineError(p);
   $('dualYAxis').disabled=false;
+  const help=$('errorHelp');
+  help.dataset.original??=help.textContent;
+  help.textContent=canScatterErrors(p)?'先测中心点，再按提示测量绝对边界。可在表格逐点选择单侧或双侧。':help.dataset.original;
+  if(canScatterErrors(p))return syncScatterErrorForm();
   if(!canLineError(p))return;
   $('lineBarBulk').hidden=!hasLineBars(p);
   $('bandSeries').innerHTML=p.series.map((series,index)=>{
@@ -368,6 +372,13 @@ function bandTask(){
 }
 
 function syncBandAssist(){
+  $('errorFlow').querySelector('[value="centers"]').textContent=hasScatterErrors(p)?'先标中心点':'先标中心线';
+  if(hasScatterErrors(p))return syncScatterErrorAssist();
+  for(const b of $('bandControls').querySelectorAll('[data-tool]')){
+    b.hidden=b.dataset.tool.startsWith('band-x_');
+    if(b.dataset.tool==='band-upper')b.textContent='重取上界';
+    if(b.dataset.tool==='band-lower')b.textContent='重取下界';
+  }
   $('bandControls').hidden=!hasLineErrors(p);
   if(!hasLineErrors(p))return;
   const task=bandTask(),row=p.rows[selected],bars=hasLineBars(p);

@@ -1,0 +1,148 @@
+{
+  "title": "年度变化",
+  "data": {
+    "values": [
+      {
+        "x": 2001,
+        "y": 0.25,
+        "baseline": 0,
+        "series": "甲",
+        "stack_order": 0
+      },
+      {
+        "x": 2001,
+        "y": 1,
+        "baseline": 0.25,
+        "series": "乙",
+        "stack_order": 1
+      },
+      {
+        "x": 2002,
+        "y": 0.4,
+        "baseline": 0,
+        "series": "甲",
+        "stack_order": 0
+      },
+      {
+        "x": 2002,
+        "y": 1,
+        "baseline": 0.4,
+        "series": "乙",
+        "stack_order": 1
+      },
+      {
+        "x": 2003,
+        "y": 0.35,
+        "baseline": 0,
+        "series": "甲",
+        "stack_order": 0
+      },
+      {
+        "x": 2003,
+        "y": 1,
+        "baseline": 0.35,
+        "series": "乙",
+        "stack_order": 1
+      },
+      {
+        "x": 2004,
+        "y": 0.6,
+        "baseline": 0,
+        "series": "甲",
+        "stack_order": 0
+      },
+      {
+        "x": 2004,
+        "y": 1,
+        "baseline": 0.6,
+        "series": "乙",
+        "stack_order": 1
+      }
+    ]
+  },
+  "encoding": {
+    "x": {
+      "field": "x",
+      "type": "quantitative",
+      "title": "时间"
+    },
+    "y": {
+      "field": "y",
+      "type": "quantitative",
+      "title": "占比",
+      "stack": null,
+      "axis": {
+        "format": ".12~%"
+      }
+    }
+  },
+  "layer": [
+    {
+      "mark": {
+        "type": "area"
+      },
+      "encoding": {
+        "y2": {
+          "field": "baseline"
+        },
+        "color": {
+          "field": "series",
+          "type": "nominal",
+          "sort": null
+        },
+        "order": {
+          "field": "stack_order",
+          "type": "quantitative"
+        }
+      }
+    },
+    {
+      "mark": {
+        "type": "line"
+      },
+      "data": {
+        "values": [
+          {
+            "x": 2001,
+            "y": 52
+          },
+          {
+            "x": 2003,
+            "y": -45
+          },
+          {
+            "x": 2004,
+            "y": 30
+          }
+        ]
+      },
+      "encoding": {
+        "y": {
+          "field": "y",
+          "type": "quantitative",
+          "title": "变化量（件）",
+          "axis": {}
+        }
+      }
+    }
+  ],
+  "resolve": {
+    "scale": {
+      "y": "independent"
+    }
+  },
+  "usermeta": {
+    "table_export": {
+      "tables": [
+        {
+          "id": "left_y",
+          "path": "/data/values"
+        },
+        {
+          "id": "right_y",
+          "path": "/layer/1/data/values"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,179 @@
+{
+  "data": {
+    "values": [
+      {
+        "category": "A",
+        "value": 20,
+        "lower": 15,
+        "upper": 28,
+        "series": "Control"
+      },
+      {
+        "category": "A",
+        "value": 30,
+        "lower": 25,
+        "upper": 38,
+        "series": "Drug"
+      },
+      {
+        "category": "B",
+        "value": 35,
+        "lower": 30,
+        "upper": 43,
+        "series": "Control"
+      },
+      {
+        "category": "B",
+        "value": 45,
+        "lower": 40,
+        "upper": 53,
+        "series": "Drug"
+      },
+      {
+        "category": "C",
+        "value": 50,
+        "lower": 45,
+        "upper": 58,
+        "series": "Control"
+      },
+      {
+        "category": "C",
+        "value": 60,
+        "lower": 55,
+        "upper": 68,
+        "series": "Drug"
+      }
+    ]
+  },
+  "encoding": {
+    "x": {
+      "field": "category",
+      "type": "nominal",
+      "sort": null
+    },
+    "y": {
+      "field": "value",
+      "type": "quantitative"
+    },
+    "xOffset": {
+      "field": "series",
+      "type": "nominal",
+      "sort": null
+    },
+    "color": {
+      "field": "series",
+      "type": "nominal",
+      "sort": null
+    }
+  },
+  "layer": [
+    {
+      "mark": {
+        "type": "bar"
+      }
+    },
+    {
+      "mark": {
+        "type": "errorbar"
+      },
+      "encoding": {
+        "y": {
+          "field": "lower",
+          "type": "quantitative"
+        },
+        "y2": {
+          "field": "upper"
+        }
+      }
+    },
+    {
+      "data": {
+        "values": [
+          {
+            "category": "A",
+            "series": "Control",
+            "sample": 17
+          },
+          {
+            "category": "A",
+            "series": "Control",
+            "sample": 17
+          },
+          {
+            "category": "A",
+            "series": "Control",
+            "sample": 34
+          },
+          {
+            "category": "A",
+            "series": "Drug",
+            "sample": 27
+          },
+          {
+            "category": "A",
+            "series": "Drug",
+            "sample": 27
+          },
+          {
+            "category": "A",
+            "series": "Drug",
+            "sample": 44
+          },
+          {
+            "category": "C",
+            "series": "Control",
+            "sample": 47
+          },
+          {
+            "category": "C",
+            "series": "Control",
+            "sample": 47
+          },
+          {
+            "category": "C",
+            "series": "Control",
+            "sample": 64
+          },
+          {
+            "category": "C",
+            "series": "Drug",
+            "sample": 57
+          },
+          {
+            "category": "C",
+            "series": "Drug",
+            "sample": 57
+          },
+          {
+            "category": "C",
+            "series": "Drug",
+            "sample": 74
+          }
+        ]
+      },
+      "mark": {
+        "type": "point"
+      },
+      "encoding": {
+        "y": {
+          "field": "sample",
+          "type": "quantitative"
+        }
+      }
+    }
+  ],
+  "usermeta": {
+    "table_export": {
+      "tables": [
+        {
+          "id": "data",
+          "path": "/data/values"
+        },
+        {
+          "id": "samples",
+          "path": "/layer/2/data/values"
+        }
+      ]
+    }
+  }
+}
