@@ -69,6 +69,13 @@
 .ai-banner-verified{background:#eaf6ef;border-color:#9bd2b3;color:#276749}
 .ai-banner-unsupported{background:#fff0ed;border-color:#f0b4a8;color:#9b3c2e}
 .ai-dialog{max-width:740px;width:92vw}
+#batchGTReport{max-height:min(36vh,320px);overflow-wrap:anywhere;font-size:12px}
+header .header-actions{flex-wrap:wrap;justify-content:flex-end}
+header .header-actions button{white-space:nowrap}
+header{height:auto;min-height:68px;padding-block:8px}
+@media(max-width:1450px){header{gap:10px;padding-inline:14px}header .header-actions{gap:5px}header .header-actions button{padding-inline:9px}}
+@media(max-width:1330px){header .brand small{display:none}}
+@media(max-width:1120px){header{flex-wrap:wrap;gap:8px}header .header-actions{margin-left:0;justify-content:flex-start}}
 .ai-dialog-actions{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
 .ai-report{background:#f5f8fa;border:1px solid var(--line);border-radius:6px;padding:10px;max-height:160px;overflow:auto;font:11px/1.6 Consolas,monospace;white-space:pre-wrap}
 #aiPromptPreview{font:11px/1.5 Consolas,monospace;background:#f8fafc;min-height:180px}
@@ -172,7 +179,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 --></head>
 <body>
-<header><a class="brand" href="./"><span class="brand-icon">▧</span> Chart Studio <small>科学图表标注 · v1.7.0</small></a><span id="saveState" class="muted">浏览器本地工作区</span><label class="check" style="margin:0;white-space:nowrap;font-weight:600;color:#113b45" title="开启后启用视觉属性编辑面板与吸管取色，导出包含视觉信息的 Vega-Lite Precision JSON"><input type="checkbox" id="trainingModeToggle"> 训练集模式 (Precision)</label><div class="header-actions"><button id="aiPreannotateBtn">AI 预标注</button><button id="help">使用指南</button><button id="openProject">打开工程</button><button id="saveProject">备份工作区</button><button id="batchExport">批量导出 ZIP</button><button id="exportTables">导出表格 ZIP</button><button id="exportGT" class="primary">导出 GT ↗</button></div></header>
+<header><a class="brand" href="./"><span class="brand-icon">▧</span> Chart Studio <small>科学图表标注 · v1.7.0</small></a><span id="saveState" class="muted">浏览器本地工作区</span><label class="check" style="margin:0;white-space:nowrap;font-weight:600;color:#113b45" title="开启后启用视觉属性编辑面板与吸管取色，导出包含视觉信息的 Vega-Lite Precision JSON"><input type="checkbox" id="trainingModeToggle"> 训练集模式 (Precision)</label><div class="header-actions"><button id="aiPreannotateBtn">AI 预标注</button><button id="help">使用指南</button><button id="openProject">打开工程</button><button id="saveProject">备份工作区</button><button id="importBatchGT">批量导入 GT</button><button id="batchExport">批量导出 ZIP</button><button id="exportTables">导出表格 ZIP</button><button id="exportGT" class="primary">导出 GT ↗</button></div></header>
 <main>
 <aside class="sidebar"><div class="eyebrow">WORKSPACE / 标注工作区</div><h2>图像与结构</h2><section class="project-box"><label>标注项目<select id="projectSelect"><option value="">无项目</option></select></label><div class="project-actions"><button id="newProject">＋ 新建</button><button id="renameProject">改名</button><button id="deleteProject" title="移到无项目，保留所有图像">移除项目</button></div><p id="queueSummary" class="muted"></p></section><label class="upload" for="imageInput"><b>＋ 添加图像</b><span>PNG / JPG / WebP · 可多选</span></label><input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp" multiple hidden><div class="import-actions"><label class="button" for="folderInput">导入文件夹</label><button id="removeImage">移除当前图</button></div><input id="folderInput" type="file" accept="image/png,image/jpeg,image/webp" webkitdirectory multiple hidden>
 <section id="queueFilters" aria-label="筛选项目图片" hidden>
@@ -658,6 +665,27 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 <div class="table-scroll"><table id="dataTable"><thead id="tableHead"></thead><tbody id="tableBody"></tbody></table></div><p id="tableNote" class="muted"></p></section><div id="toast" role="status"></div></section>
 <aside class="review"><div class="eyebrow">REVIEW / 即时反馈</div><h2>语义重绘</h2><p class="muted">检查数值、分组与路径。此处布局独立于原图，不用于像素对齐。</p><div id="preview"></div><div id="renderState" class="muted"></div><div class="section-head"><h3>质量检查</h3><span id="validationBadge" class="badge">等待数据</span></div><ul id="issues"></ul><label class="check review-check"><input id="reviewed" type="checkbox"> 我已核对原图和数值来源</label><p class="muted">此确认记录在工程中。工具不会把人工估测自动声明为已验证科学真值。</p><details><summary id="gtPreviewSummary">查看精简 GT JSON</summary><pre id="jsonPreview"></pre><button id="copyGT">复制 JSON</button></details><label class="check"><input id="withSchema" type="checkbox"> 导出时附加 Vega-Lite v6 schema</label><div id="exportModeNote" class="export-note">GT：只保留科学语义<br>工程：包含原图、像素、校准、来源和核对记录</div></aside>
 </main><input type="file" id="projectInput" accept=".json" hidden><input type="file" id="specInput" accept=".json" hidden><input type="file" id="aiSingleInput" accept=".json" hidden><input type="file" id="aiBatchInput" accept=".json" multiple hidden>
+<dialog id="batchGTDialog" class="ai-dialog" aria-labelledby="batchGTTitle">
+<h2 id="batchGTTitle">批量导入 GT</h2>
+<p class="muted">匹配当前项目的全部图片，包括筛选隐藏的图片。可选择汇总 JSON、多个 Compact GT 文件、文件夹或平台导出的 ZIP。例如 A.png 对应 A.gt.json 或 A.json。重名时请保留文件夹路径。</p>
+<details><summary>一个 JSON 导入多张图的格式</summary>
+<p class="muted">每项用 image 标明图片名或相对路径，gt 填完整的 Compact GT 对象。也支持直接提供数组或用 results 代替 items。</p>
+<pre class="ai-report">{
+  "items": [
+    {"image": "A.png", "gt": { … }},
+    {"image": "分组/B.jpg", "gt": { … }}
+  ]
+}</pre>
+</details>
+<input type="file" id="batchGTInput" accept=".json,.zip" multiple hidden>
+<input type="file" id="gtFolderInput" webkitdirectory multiple hidden>
+<div class="ai-dialog-actions"><button id="pickBatchGT">选择 JSON 或 ZIP</button><button id="pickGTFolder">选择 GT 文件夹</button></div>
+<label class="check"><input type="checkbox" id="batchGTOverwrite" disabled>覆盖已有标注（含已核对图片和校准数据）</label>
+<p class="muted">导入后需重新核对。GT 不含原图像素证据，覆盖前建议备份工作区。</p>
+<p id="batchGTSummary" role="status"></p>
+<pre id="batchGTReport" class="ai-report" hidden></pre>
+<div class="ai-dialog-actions"><button class="primary" id="applyBatchGT" disabled>确认导入</button><button id="closeBatchGT">关闭</button></div>
+</dialog>
 <dialog id="aiDialog" class="ai-dialog">
 <h2>AI 图表预标注与提示词</h2>
 <p class="muted">导入大模型输出的中间预标注 JSON，自动恢复坐标校准、像素证据叠加与数据表。原图已印有数值标签的字段保留精确值；未印数值的字段由平台按校准点自动换算。<strong>建议使用智能体 AI 工具（Agent）结合原图与结果校验反复迭代优化生成，相比只看一次的普通聊天 AI，标注效果会准确很多。</strong>所有 AI 预标注结果默认处于<strong>未核对</strong>状态，必须经人工核验后才可作为最终 GT 导出。</p>
@@ -11912,6 +11940,254 @@ function projectScatterCenter(q,index,key){
   alignScatterBounds(q,index);
 }
 
+// Both import paths reconstruct scientific data, without claiming pixel evidence.
+const parseGTJSON=text=>JSON.parse(text.replace(/^\uFEFF/,''));
+function projectFromGT(spec,previous){
+  const next=editorProject(importSpec(spec,chartKind(previous)));
+  next.errorBars=hasErrors(next);
+  keepOtherAreaMode(previous,next);
+  keepOtherLineModes(previous,next);
+  next.evidence=isMosaic(next)?[]:next.rows.map(row=>({
+    role:'transcribed',source:'imported_gt',
+    ...(extendedStack(next)&&finite(row.absolute_value)?{absoluteOverride:true}:{}),
+    ...(isPercentStack(next)||extendedStack(next)?{valueOverride:true}:{})
+  }));
+  next.reviewed=false;
+  for(const axis of Object.values(next.axes))axis.calibrated=false;
+  return next;
+}
+
+// Read JSON members only. Studio exports stored ZIPs. Browser-native inflation
+// also allows a normal re-compressed folder without loading any external library.
+async function gtZipFiles(file){
+  const tail=new DataView(await file.slice(Math.max(0,file.size-65557)).arrayBuffer());
+  let end=tail.byteLength-22;
+  while(end>=0&&(tail.getUint32(end,true)!==0x06054b50||end+22+tail.getUint16(end+20,true)!==tail.byteLength))end--;
+  if(end<0)throw Error('ZIP 目录缺失');
+  const count=tail.getUint16(end+10,true),size=tail.getUint32(end+12,true),start=tail.getUint32(end+16,true);
+  if(tail.getUint32(end+4,true)||size>32*1024*1024||start+size>file.size)throw Error('不支持分卷、ZIP64 或过大的 ZIP 目录');
+  const dir=new DataView(await file.slice(start,start+size).arrayBuffer());
+  const decoder=new TextDecoder('utf-8',{fatal:true}),files=[];
+  let offset=0,total=0;
+  for(let i=0;i<count;i++){
+    if(dir.getUint32(offset,true)!==0x02014b50)throw Error('ZIP 目录无效');
+    const u16=n=>dir.getUint16(offset+n,true),u32=n=>dir.getUint32(offset+n,true);
+    const flags=u16(8),method=u16(10),crc=u32(16),compressed=u32(20),length=u32(24),at=u32(42);
+    const name=decoder.decode(new Uint8Array(dir.buffer,offset+46,u16(28)));
+    offset+=46+u16(28)+u16(30)+u16(32);
+    if(!isGTFile(name))continue;
+    total+=length;
+    if(total>256*1024*1024)throw Error('ZIP 中 JSON 总大小超过 256 MB，请分批导入');
+    files.push({name,async text(){
+      if(flags&1||![0,8].includes(method))throw Error('不支持加密或此压缩方式');
+      const header=new DataView(await file.slice(at,at+30).arrayBuffer());
+      const pos=at+30+header.getUint16(26,true)+header.getUint16(28,true);
+      if(header.getUint32(0,true)!==0x04034b50||pos+compressed>start)throw Error('ZIP 条目无效');
+      const blob=file.slice(pos,pos+compressed);
+      let bytes;
+      if(method===0){
+        if(compressed!==length)throw Error('ZIP 文件长度错误');
+        bytes=new Uint8Array(await blob.arrayBuffer());
+      }else{
+        const stream=blob.stream().pipeThrough(new DecompressionStream('deflate-raw'));
+        const reader=stream.getReader();
+        bytes=new Uint8Array(length);
+        let n=0;
+        while(true){
+          const {done,value}=await reader.read();
+          if(done)break;
+          if(n+value.length>length){await reader.cancel();throw Error('ZIP 解压长度错误');}
+          bytes.set(value,n);n+=value.length;
+        }
+        if(n!==length)throw Error('ZIP 文件不完整');
+      }
+      if(crc32(bytes)!==crc)throw Error('ZIP 校验失败');
+      return decoder.decode(bytes);
+    }});
+  }
+  return files;
+}
+const isGTFile=name=>/\.json$/i.test(name)&&!/(^|\/)(__MACOSX\/|\._)/i.test(name);
+const gtPath=name=>aiNormalizeImageName(name).replace(/^(\.\/)+/,'');
+const gtStem=name=>gtPath(name).replace(/(?:\.gt)?\.json$/i,'');
+function gtLookup(items){
+  const paths=new Map(),ids=new Map();
+  function add(path,item){
+    if(!paths.has(path))paths.set(path,new Set());
+    paths.get(path).add(item);
+  }
+  for(const item of items){
+    ids.set(item.id,item);
+    const path=gtPath(item.name);
+    for(const key of [path,path.replace(/\.[^/.]+$/,''),gtStem(safeExportName(item.name))]){
+      const parts=key.split('/');
+      for(let i=0;i<parts.length;i++)add(parts.slice(i).join('/'),item);
+    }
+  }
+  return (name,record)=>{
+    // An export manifest disambiguates names like chart.gt.json and chart-2.gt.json.
+    if(record&&ids.has(record.id)&&gtPath(ids.get(record.id).name)===gtPath(record.image))return ids.get(record.id);
+    const parts=(record?gtPath(record.image):gtStem(name)).split('/');
+    for(let i=0;i<parts.length;i++){
+      const matches=paths.get(parts.slice(i).join('/'));
+      if(!matches)continue;
+      if(matches.size!==1)throw Error('同名图片，请提供包含相对路径的文件夹或原始导出 ZIP');
+      return matches.values().next().value;
+    }
+    throw Error('当前项目未匹配到图片');
+  };
+}
+
+// Reuse the AI batch envelope, but send only the Compact GT to importSpec.
+// Standalone Vega-Lite files still use their file name or ZIP manifest.
+function gtBatchItems(payload){
+  if(!payload||typeof payload!=='object')throw Error('GT JSON 应为对象或数组');
+  if(payload.data||payload.mark||payload.layer)return null;
+  if(Array.isArray(payload)||payload.items||Array.isArray(payload.results))
+    return normalizeAiBatchPayload(payload);
+  if(payload.gt||payload.spec)return [payload];
+  const keys=Object.keys(payload);
+  if(keys.length&&keys.every(key=>/\.(png|jpe?g|webp)$/i.test(key)))
+    return normalizeAiBatchPayload({items:payload});
+  return null;
+}
+
+async function planGTImport(files,items){
+  const plan=[],lookup=gtLookup(items),byTarget=new Map();
+  function add(name,spec,record){
+    const result={name};
+    plan.push(result);
+    try{
+      const target=lookup(name,record);
+      result.target=target;
+      if(byTarget.has(target)){
+        const reason='多个 GT 指向同一张图，已全部跳过';
+        byTarget.get(target).error=reason;
+        throw Error(reason);
+      }
+      byTarget.set(target,result);
+      const old=editorProject(target.project);
+      result.existing=old.reviewed||hasRows(old)||old.aiPreannotation||
+        Object.values(old.axes).some(axis=>axis.calibrated)||
+        Object.values(old.areaLineModes??{}).some(mode=>hasRows(mode));
+      const next=projectFromGT(spec,clone(old));
+      makeSpec(next); // Exercise the same model validation and export path before replacement.
+      result.next=storedProject(next);
+    }catch(err){result.error=err.message;}
+  }
+  async function collect(entries,prefix){
+    const manifest=new Map();
+    for(const entry of entries.filter(e=>aiBaseName(e.name)==='export-report.json')){
+      const report=parseGTJSON(await entry.text());
+      const root=gtPath(entry.name).slice(0,-'export-report.json'.length);
+      for(const row of report.images??[]){
+        if(row.file&&row.image)manifest.set(root+gtPath(row.file),row);
+      }
+    }
+    for(const entry of entries){
+      if(aiBaseName(entry.name)==='export-report.json')continue;
+      const name=prefix+entry.name;
+      try{
+        const payload=parseGTJSON(await entry.text()),batch=gtBatchItems(payload);
+        if(!batch){
+          add(name,payload,manifest.get(gtPath(entry.name)));
+          continue;
+        }
+        if(!batch.length)throw Error('汇总 JSON 没有记录');
+        for(const [index,item] of batch.entries()){
+          const source=name+' #'+(index+1);
+          const {image,image_name,file,filename,gt,spec,...inline}=item??{};
+          const path=image||image_name||file||filename;
+          if(typeof path!=='string'||!path.trim()){
+            plan.push({name:source,error:'缺少图片名称 image'});
+            continue;
+          }
+          add(source+' '+path,gt??spec??inline,{image:path});
+        }
+      }catch(err){plan.push({name,error:err.message});}
+    }
+  }
+  const json=[];
+  for(const file of files){
+    if(/\.zip$/i.test(file.name)){
+      try{await collect(await gtZipFiles(file),file.name+'/');}
+      catch(err){plan.push({name:file.name,error:err.message});}
+    }else if(isGTFile(file.name)){
+      json.push({name:file.webkitRelativePath||file.name,text:()=>file.text()});
+    }
+  }
+  await collect(json,'');
+  return plan;
+}
+
+function bindBatchGT(){
+  const dialog=$('batchGTDialog'),summary=$('batchGTSummary'),report=$('batchGTReport');
+  const overwrite=$('batchGTOverwrite'),apply=$('applyBatchGT');
+  const pickers=[$('pickBatchGT'),$('pickGTFolder')];
+  let plan=[],generation=0;
+  function showPlan(done=false){
+    const ready=plan.filter(row=>!row.error&&(!row.existing||overwrite.checked));
+    const failed=plan.filter(row=>row.error).length,kept=plan.length-ready.length-failed;
+    summary.textContent=plan.length?
+      (done?'已导入 ':'可导入 ')+ready.length+' 张 · 保留已有标注 '+kept+' 张 · 未匹配、冲突或失败 '+failed+' 项':
+      '未找到 GT JSON 文件';
+    report.hidden=!plan.length;
+    report.textContent=plan.map(row=>{
+      const label=row.error?'跳过':row.existing&&!overwrite.checked?'保留':done?'已导入':row.existing?'将覆盖':'新增';
+      return label+' · '+row.name+(row.target?' → '+row.target.name:'')+(row.error?' · '+row.error:'');
+    }).join('\n');
+    apply.disabled=done||!ready.length;
+    return ready;
+  }
+  $('importBatchGT').onclick=()=>{
+    stash();
+    const items=visibleQueue();
+    if(!items.length)return toast('请先在当前项目添加原图');
+    summary.textContent='当前项目 · '+projectName()+'（'+items.length+' 张）';
+    report.hidden=true;apply.disabled=true;overwrite.checked=false;overwrite.disabled=true;
+    dialog.showModal();
+  };
+  dialog.onclose=()=>{generation++;plan=[];report.textContent='';};
+  $('closeBatchGT').onclick=()=>dialog.close();
+  overwrite.onchange=()=>showPlan();
+  for(const [index,id] of ['batchGTInput','gtFolderInput'].entries()){
+    pickers[index].onclick=()=>$(id).click();
+    $(id).onchange=async event=>{
+      const files=Array.from(event.target.files);
+      event.target.value='';
+      if(!files.length)return;
+      const request=++generation;
+      plan=[];report.hidden=true;overwrite.checked=false;overwrite.disabled=apply.disabled=true;
+      summary.textContent='正在读取并检查 GT…';
+      try{
+        const results=await planGTImport(files,visibleQueue());
+        if(generation!==request)return;
+        plan=results;
+        overwrite.disabled=!plan.some(row=>row.existing&&!row.error);
+        showPlan();
+      }catch(err){if(generation===request)summary.textContent='读取失败 · '+err.message;}
+    };
+  }
+  apply.onclick=()=>{
+    const ready=showPlan();
+    if(!ready.length)return;
+    const targets=new Set(visibleQueue());
+    if(ready.some(row=>!targets.has(row.target)))return toast('项目已改变，请重新选择文件');
+    const active=ready.find(row=>row.target.id===activeId);
+    const current=active&&restoreHistogramBins(ensureIdentities(editorProject(clone(active.next))));
+    for(const row of ready)row.target.project=row.next;
+    if(current){
+      p=current;
+      selected=-1;selectedHandle='pixel';hover=null;pendingStart=null;
+      clearAnnotationHistory();discardPendingDataCapture();
+      setTool('select');refresh(true);
+    }else {queueUI();scheduleDraftSave();}
+    overwrite.disabled=true;
+    showPlan(true);
+    plan=[];
+  };
+}
+
 /** Compact-v4 semantic GT. Image geometry and review evidence stay in project files. */
 const HISTOGRAM_KINDS = ['histogram_v_1','histogram_h_1','histogram_v_n','histogram_h_n','histogram_v_stack','histogram_h_stack'];
 const HEATMAP_KINDS = ['heatmap_dd','heatmap_cc','heatmap_dc','heatmap_cd','heatmap_binary','heatmap_state'];
@@ -20667,7 +20943,7 @@ $('copyGT').onclick=async()=>{if(!lastSpec){toast('暂无有效 GT');return;}try
 $('openProject').onclick=()=>$('projectInput').click();$('importSpec').onclick=()=>$('specInput').click();
 async function restore(data){if(data.format!=='chart-studio-project'||![1,2].includes(data.version)||!data.current?.project||!Array.isArray(data.queue))throw Error('不是受支持的 Chart Studio 工程');const all=[data.current.project,...data.queue.map(q=>q.project)];for(const item of all){if(isBubble(item)&&item?.bubble&&Array.isArray(item.rows))normalizeBubbleProject(item);if(item?.kind==='radar_stack')migrateRadarProject(item);if(item.kind==='area_line')checkAreaLineProject(item);if(item.kind==='scatter_line')checkScatterLineProject(item);if(item.kind==='histogram_line')checkHistogramLineProject(item);if(!labels[item.kind]||!Array.isArray(item.rows)||!item.axes?.x||!item.axes?.y||!Array.isArray(item.series))throw Error('工程结构不完整');if(isStack(item))migrateAxislessStack(item);if(isHeatmap(item))checkHeatmapProject(item);if(isRadar(item))checkRadarProject(item);if(isBubble(item))checkBubbleProject(item);if(isForest(item))checkForestProject(item);if(isMosaic(item)){migrateMosaicCalibration(item);checkMosaicProject(item);}}const nextProjects=data.version===2?data.projects||[]:[];if(!Array.isArray(nextProjects)||nextProjects.some(q=>!q.id||typeof q.name!=='string')||new Set(nextProjects.map(q=>q.id)).size!==nextProjects.length)throw Error('项目列表无效');if(new Set(data.queue.map(q=>q.id)).size!==data.queue.length||data.queue.some(q=>typeof q.id!=='string'))throw Error('图像列表 ID 无效');const projectIds=new Set(nextProjects.map(q=>q.id));const active=data.queue.find(q=>q.id===data.activeId);if(data.activeId&&!active)throw Error('当前图像 ID 不存在');if(data.version===2&&active&&(active.projectId??null)!==(data.currentProjectId||null))throw Error('当前图像与所选项目不一致');if(data.version===2&&(data.currentProjectId&&!projectIds.has(data.currentProjectId)||data.queue.some(q=>q.projectId&&!projectIds.has(q.projectId))))throw Error('图像所属项目不存在');if(data.current.image)await new Promise((resolve,reject)=>{const im=new Image();im.onload=resolve;im.onerror=()=>reject(Error('工程原图无法读取'));im.src=data.current.image;});activationVersion++;resetQueueFilters();queue=clone(data.queue);for(const q of queue){preserveLegacyHeatmapIntervals(q.project);restoreHistogramBins(ensureIdentities(editorProject(q.project)));}projects=clone(nextProjects);currentProjectId=data.version===2?data.currentProjectId||null:null;activeId=data.activeId;p=restoreHistogramBins(ensureIdentities(editorProject(clone(data.current.project))));preserveLegacyHeatmapIntervals(p);p.errorBars=hasErrors(p);imageData=data.current.image;fileName=data.current.name||'';image=null;hover=null;pendingStart=null;drag=null;clearAnnotationHistory();resetTemporaryView();selected=-1;if(imageData)await loadImage(imageData);else{$('empty').style.display='flex';$('magnifier').hidden=true;draw();}$('fileName').textContent=fileName||'未命名工程';queueUI();refresh(true);resumeTool();}
 $('projectInput').onchange=async e=>{try{await restore(JSON.parse(await e.target.files[0].text()));toast('工程已恢复');}catch(err){toast('打开失败：'+err.message);}e.target.value='';};
-$('specInput').onchange=async e=>{try{const next=editorProject(importSpec(JSON.parse(await e.target.files[0].text()),chartKind(p)));next.errorBars=hasErrors(next);change(()=>{keepOtherAreaMode(p,next);keepOtherLineModes(p,next);p={...next,evidence:isMosaic(next)?[]:next.rows.map(row=>({role:'transcribed',source:'imported_gt',...(extendedStack(next)&&finite(row.absolute_value)?{absoluteOverride:true}:{}),...(isPercentStack(next)||extendedStack(next)?{valueOverride:true}:{})})),reviewed:false};for(const a of Object.values(p.axes))a.calibrated=false;selected=-1;},{form:true,resetHistory:true});setTool('select');toast('GT 已导入；像素证据需重新标注');}catch(err){toast('导入失败：'+err.message);}e.target.value='';};
+$('specInput').onchange=async e=>{try{const next=projectFromGT(parseGTJSON(await e.target.files[0].text()),p);change(()=>{p=next;selected=-1;},{form:true,resetHistory:true});setTool('select');toast('GT 已导入；像素证据需重新标注');}catch(err){toast('导入失败：'+err.message);}e.target.value='';};
 function db(){return new Promise((resolve,reject)=>{const r=indexedDB.open('chart-studio',1);r.onupgradeneeded=()=>r.result.createObjectStore('drafts');r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});}
 async function saveDraft(){try{const database=await db();const tx=database.transaction('drafts','readwrite');tx.objectStore('drafts').put(bundle(),'workspace');tx.oncomplete=()=>{$('saveState').textContent='已保存到当前浏览器 · '+new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});database.close();};tx.onerror=()=>{$('saveState').textContent='草稿保存失败，请导出工程';database.close();};}catch{$('saveState').textContent='本地存储不可用，请导出工程';}}
 async function restoreDraft(){try{const database=await db();const req=database.transaction('drafts').objectStore('drafts').get('workspace');req.onsuccess=async()=>{database.close();if(req.result)try{await restore(req.result);toast('已恢复本浏览器上次草稿');}catch(err){toast('旧草稿无法恢复：'+err.message);}};}catch{}}
@@ -20681,6 +20957,7 @@ $('enableBarColor').onchange=toggleBarColor;
 bindRecordSelection();bindViolinTools();bindRadarTools();bindSmoothTools();bindBubbleTools();bindForestTools();bindStackEntryTools();bindMosaicTools();if(typeof bindPrecisionVisualTools==='function')bindPrecisionVisualTools();if(typeof bindAiPreannotationTools==='function')bindAiPreannotationTools();
 bindWaterfallTools();
 bindPointAnnotations();
+bindBatchGT();
 bindLineErrorControls();
 window.addEventListener('error',e=>toast(e.message));syncForm();table();render();restoreDraft();
 // Read-only diagnostic snapshot for reproducible browser checks.
