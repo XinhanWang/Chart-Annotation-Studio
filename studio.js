@@ -4068,7 +4068,15 @@ function calibrateChange(fn,options){return change(fn,{...options,scope:'calibra
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function options(el,values,chosen){el.innerHTML=values.map(([v,t])=>`<option value="${esc(v)}">${esc(t)}</option>`).join('');if(values.some(([v])=>String(v)===String(chosen)))el.value=chosen;}
 const familyOf=kind=>isViolin({kind})?'violin':isMosaic({kind})?'mosaic':isForest({kind})?'forest':isRadar({kind})?'radar':isHeatmap({kind})?'heatmap':isBubble({kind})?'bubble':['barline_n','histogram_line'].includes(kind)?'composite':isPie({kind})?'pie':kind.startsWith('boxplot')?'boxplot':kind.startsWith('bar')?'bar':kind.startsWith('line')?'line':kind.startsWith('area_')?'area':isHistogram({kind})?'histogram':'scatter';
-function syncTypes(){const family=familyOf(chartKind(p));$('family').value=family;options($('kind'),Object.entries(labels).filter(([k])=>familyOf(k)===family),chartKind(p)+(hasErrors(p)&&!isStack(p)&&!isComposite(p)?'_error':''));}
+function chartSubtype(project){
+  const kind=chartKind(project);
+  return Object.hasOwn(labels,kind+'_error')&&hasErrors(project)?kind+'_error':kind;
+}
+function syncTypes(){
+  const kind=chartSubtype(p),family=familyOf(kind);
+  $('family').value=family;
+  options($('kind'),Object.entries(labels).filter(([k])=>familyOf(k)===family),kind);
+}
 syncTypes();
 let heatmapCapture=null;
 const heatmapAxisName=axis=>axis==='x'?'列':'行';
@@ -8567,18 +8575,73 @@ const queueStates={
   started:['◐','标注中'],
   reviewed:['✓','已核对']
 };
+// Each selected family is a union of its checked subtypes. An empty set
+// means the entire family, including images added after the selection.
+const queueTypeFilter=new Map();
+const queueFamilies=new Map([...$('family').options].map(o=>[o.value,o.textContent]));
+const queueKindFamily=new Map(Object.keys(labels).map(kind=>[kind,familyOf(kind)]));
+const typeList=$('queueTypeList');
+typeList.innerHTML=[...queueFamilies].map(([family,name])=>{
+  const children=[...queueKindFamily].filter(([,parent])=>parent===family).map(([kind])=>
+    `<label class="check"><input type="checkbox" data-kind="${kind}" aria-controls="queue">${esc(labels[kind])}<small data-count="${kind}"></small></label>`
+  ).join('');
+  return `<div class="queue-family">
+    <label class="check"><input type="checkbox" data-family="${family}" aria-controls="queue">${esc(name)}<small data-count="family-${family}"></small></label>
+    <button type="button" aria-label="${esc(name)}子类" aria-controls="kinds-${family}" aria-expanded="false">子类 ▾</button>
+  </div><div id="kinds-${family}" class="queue-kinds" hidden>${children}</div>`;
+}).join('');
+function expandQueueFamily(family,open){
+  const group=$('kinds-'+family),button=group.previousElementSibling.querySelector('button');
+  group.hidden=!open;
+  button.setAttribute('aria-expanded',String(open));
+  button.textContent=open?'子类 ▴':'子类 ▾';
+}
+typeList.onclick=e=>{
+  const button=e.target.closest('button');
+  if(button)expandQueueFamily(button.parentElement.querySelector('input').dataset.family,button.getAttribute('aria-expanded')!=='true');
+};
+typeList.onchange=({target})=>{
+  const {kind}=target.dataset,family=kind?queueKindFamily.get(kind):target.dataset.family;
+  if(kind){
+    const selected=queueTypeFilter.get(family)??new Set();
+    if(target.checked)selected.add(kind);
+    else selected.delete(kind);
+    queueTypeFilter.set(family,selected);
+    typeList.querySelector(`[data-family="${family}"]`).checked=true;
+  }else{
+    if(target.checked)queueTypeFilter.set(family,new Set());
+    else{
+      queueTypeFilter.delete(family);
+      for(const input of $('kinds-'+family).querySelectorAll('input'))input.checked=false;
+    }
+    expandQueueFamily(family,target.checked);
+  }
+  applyQueueFilters();
+};
 function resetQueueFilters(){
+  queueTypeFilter.clear();
+  for(const input of typeList.querySelectorAll('input:checked'))input.checked=false;
+  for(const family of queueFamilies.keys())expandQueueFamily(family,false);
+  $('queueTypes').open=false;
   $('queueSearch').value='';
   $('queueStatus').value='all';
 }
 // Only filter the sidebar. Batch export and AI import still use the whole project.
 function renderQueueList(){
   const items=visibleQueue(),query=$('queueSearch').value.trim().toLowerCase(),filter=$('queueStatus').value;
-  const buttons=[];
+  const buttons=[],counts=new Map();
   let reviewed=0,activeShown=false;
   for(const q of items){
     const active=q.id===activeId,project=active?p:q.project;
     if(project.reviewed)reviewed++;
+    const kind=chartSubtype(project),family=queueKindFamily.get(kind);
+    counts.set(kind,(counts.get(kind)??0)+1);
+    const familyKey='family-'+family;
+    counts.set(familyKey,(counts.get(familyKey)??0)+1);
+    if(queueTypeFilter.size){
+      const selected=queueTypeFilter.get(family);
+      if(!selected||selected.size&&!selected.has(kind))continue;
+    }
     if(query&&!String(q.name??'').toLowerCase().includes(query))continue;
     const state=project.reviewed?'reviewed':hasRows(project)?'started':'empty';
     if(filter!=='all'&&filter!==state&&!(filter==='unreviewed'&&!project.reviewed))continue;
@@ -8591,7 +8654,11 @@ function renderQueueList(){
   const current=items.findIndex(q=>q.id===activeId)+1;
   const progress=current?`当前 ${current}/${items.length} · `:'';
   $('queueSummary').textContent=`${projectName()} · ${progress}${items.length} 张图 / ${reviewed} 张已核对`;
-  const filtering=!!query||filter!=='all';
+  for(const badge of typeList.querySelectorAll('[data-count]')){
+    const count=String(counts.get(badge.dataset.count)??0);
+    if(badge.textContent!==count)badge.textContent=count;
+  }
+  const filtering=!!query||filter!=='all'||queueTypeFilter.size>0;
   $('queueReset').disabled=!filtering;
   $('queueMatches').hidden=!filtering;
   $('queueMatches').textContent=(buttons.length?`匹配 ${buttons.length} / ${items.length} 张`:'没有匹配的图片')+

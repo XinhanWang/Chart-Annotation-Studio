@@ -30,6 +30,18 @@
 .queue-filter-row{display:flex;gap:6px;margin:6px 0;align-items:center}
 #queueStatus{margin:0;font-size:12px}
 #queueReset{white-space:nowrap;font-size:12px;padding:7px 9px}
+#queueTypes{margin:6px 0;padding:8px 10px}
+#queueTypes summary{line-height:1.5;overflow-wrap:anywhere}
+#queueTypes[open] summary{color:var(--accent);font-weight:600}
+#queueTypes p{margin:6px 0;font-size:11px}
+#queueTypeList{max-height:265px;overflow:auto;overscroll-behavior:contain}
+#queueTypeList .check{margin:0;cursor:pointer;font-size:12px;padding:4px 2px;flex:1}
+#queueTypeList .check:hover{background:#eff7f5}
+#queueTypeList small{margin-left:auto;color:#607580;font-weight:400}
+.queue-family{display:flex;align-items:center;gap:6px}
+.queue-family button{padding:3px 6px;font-size:11px;border:0;color:#52666c}
+.queue-family button[aria-expanded=true]{color:var(--accent);background:#eff7f5}
+.queue-kinds{margin:0 0 4px 8px;border-left:1px solid var(--line);padding-left:10px}
 #queueMatches{margin:0;color:#52666c}
 #queue{max-height:230px;overflow:auto;margin:8px 0}#queue button.active{border-color:#008b7e;background:#e8f5f0}.image-stage{display:grid;grid-template-columns:minmax(0,1fr) 156px;gap:8px;align-items:start}.canvas-wrap{min-width:0}.lens-dock{padding:6px;background:white;border:1px solid var(--line);border-radius:6px;min-height:198px}.lens-title{display:block;font-size:10px;color:#4b786b;margin:4px}.lens-dock p{font-size:10px;margin:7px 3px;line-height:1.6}#magnifier{position:static;width:140px;padding:0;border:0;border-radius:0;box-shadow:none;pointer-events:none;background:white}#magnifier canvas{width:140px;height:140px}#magnifier span{display:none}.cursor-info{position:static;font-size:10px;background:transparent;padding:5px 0;min-height:21px;color:#638078;pointer-events:none}.canvas-toolbar{flex-wrap:wrap;gap:6px}.segmented{flex-wrap:wrap}.calibration-grid:has(>.axis-group:only-child){grid-template-columns:minmax(0,1fr)}.workspace-heading h1{overflow-wrap:anywhere}.target-summary{max-width:65%}.focus-mode{overflow:hidden}.focus-mode .workspace{position:fixed;inset:0;z-index:40;background:#f6f8f9;padding:18px 28px;width:100%;height:100dvh;overflow:auto;box-sizing:border-box}.focus-mode .workspace-heading{margin-bottom:8px}.focus-mode .canvas-wrap{height:52dvh}.focus-mode .image-stage{grid-template-columns:minmax(0,1fr) 156px}.focus-mode .table-scroll{max-height:220px}.focus-mode .assist-panel{margin:8px 0;padding:8px 12px}.focus-mode .target-grid{max-height:60px}#toast{z-index:60}.workspace:fullscreen{background:#f6f8f9;overflow:auto}.workspace:fullscreen::backdrop{background:#f6f8f9}
 @media(max-width:1350px){.image-stage,.focus-mode .image-stage{grid-template-columns:minmax(0,1fr)}.lens-dock{grid-row:1;display:flex;align-items:center;gap:12px;min-height:0;height:156px;overflow:hidden}.lens-dock #magnifier{width:140px;flex:none}.lens-dock #magnifier canvas{width:140px;height:140px}.lens-dock p{margin:0}.canvas-wrap{height:400px}}
@@ -175,6 +187,11 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 </select>
 <button id="queueReset" type="button">重置</button>
 </div>
+<details id="queueTypes">
+<summary id="queueTypeSummary">图表类型</summary>
+<p class="muted">可多选大类。未勾选子类时显示该大类全部图片。</p>
+<div id="queueTypeList" role="group" aria-label="按图表类型筛选"></div>
+</details>
 <p id="queueMatches" class="muted" role="status" hidden></p>
 </section>
 <div id="queue"></div><label id="moveProjectLabel">当前图像所属项目<select id="moveProject"></select></label>
